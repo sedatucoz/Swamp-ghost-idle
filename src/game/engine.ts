@@ -5628,6 +5628,9 @@ export function handlePointerTap(
       const isCritHit = combatResolution.isCrit;
 
       if (ghost.isBoss && ghost.boss) {
+        if (isAutomatedAttack && state.abilities.lanternRemaining > 0) {
+          return { hit: false, basePoints: 0, combo: state.streak, pointsAwarded: 0, x, y };
+        }
         const bossResult = handleBossTap(
           state,
           ghost,
@@ -7842,7 +7845,10 @@ export function stepGame(
           isGhostTappable(g) &&
           !g.caught &&
           g.lifecycle !== 'dying' &&
-          !state.scoredGhostIds.has(g.id)
+          !state.scoredGhostIds.has(g.id) &&
+          !(state.abilities.lanternRemaining > 0 && Boolean(g.isBoss && g.boss)) &&
+          !(g.kind === 'prankster' && g.prankStage !== 'real') &&
+          !(g.kind === 'fiery' && (g.fieryDodgeTimer ?? 0) > 0)
       )
       .map((ghost) => {
         const spawn = state.spawnPoints.find((sp) => sp.id === ghost.spawnId);
@@ -8798,6 +8804,7 @@ export function stepGame(
           g.hp <= 0 ||
           state.scoredGhostIds.has(g.id) ||
           !isGhostTappable(g) ||
+          (state.abilities.lanternRemaining > 0 && Boolean(g.isBoss && g.boss)) ||
           (g.kind === 'prankster' && g.prankStage !== 'real') ||
           (g.kind === 'fiery' && (g.fieryDodgeTimer ?? 0) > 0)
         ) {
@@ -8870,6 +8877,7 @@ export function stepGame(
         if (bolt.progress >= 1) {
           if (
             liveGhost &&
+            !(state.abilities.lanternRemaining > 0 && Boolean(liveGhost.isBoss && liveGhost.boss)) &&
             state.levelTransitionTimer <= 0 &&
             state.bossDefeatTimer <= 0 &&
             !state.awaitingLevelCompleteModal
@@ -9054,6 +9062,17 @@ export function activateAbility(
       return { ok: false, abilityId, reason: 'already_active' };
     }
     ab.lanternRemaining = def.durationSec;
+    // Purge any in-flight Hero auto-attack bolts targeting a Boss so Sihirli Fener guarantees 0 Boss auto-damage
+    if (state.heroAutoAttack.bolts.length > 0) {
+      const bossIds = new Set(
+        state.ghosts.filter((g) => Boolean(g.isBoss && g.boss)).map((g) => g.id)
+      );
+      if (bossIds.size > 0) {
+        state.heroAutoAttack.bolts = state.heroAutoAttack.bolts.filter(
+          (bolt) => !bossIds.has(bolt.targetGhostId)
+        );
+      }
+    }
     // Allow any completely submerged (not yet tappable) ghost to finish emerging naturally before freezing;
     // any already-visible ghost freezes in place immediately without teleporting emergeProgress.
     for (let i = 0; i < state.ghosts.length; i++) {

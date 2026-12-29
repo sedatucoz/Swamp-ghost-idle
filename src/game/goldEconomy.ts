@@ -75,6 +75,7 @@ import {
   buildHeroGoldMasteryUpgradeKey,
   buildHeroLifeMasteryUpgradeKey,
   calculateBossKillGoldPrecise,
+  calculateNormalGhostKillGold,
   formatAttackSpeedVal,
   formatCompactPctTr,
   formatCritMultiplierTr,
@@ -3777,7 +3778,7 @@ const WEALTHY_COIN_EV = WEALTHY_GHOST_COIN_WEIGHTS.reduce(
 export function simulateDifficultyEconomyL1To20(
   difficulty: DifficultyId = DEFAULT_DIFFICULTY,
   avgStars: 1 | 2 | 3 = 2,
-  avgComboMultiplier = 2.0
+  _avgComboMultiplier = 2.0
 ): DifficultyEconomySimulation {
   const safeDiff = resolveDifficultyId(difficulty);
   const profile = getDifficultyProfile(safeDiff);
@@ -3804,15 +3805,10 @@ export function simulateDifficultyEconomyL1To20(
     levelClearGold += calculateLevelClearGold(level, avgStars, safeDiff, 0);
 
     const cfg = getLevelConfig(level, safeDiff);
-    const avgBaseXp = estimateExpectedBaseXp(cfg.characterWeights);
-    const avgXpPerCatch = Math.max(
-      1,
-      avgBaseXp * profile.multiplier * Math.max(1, avgComboMultiplier)
-    );
-    const catchesInLevel = Math.ceil(cfg.requiredXp / avgXpPerCatch);
+    const catchesInLevel = 10;
     estimatedGhostsCaughtL1To20 += catchesInLevel;
 
-    // Weight-normalized expected gold per catch (Wealthy direct coins + rare gold drops)
+    // Weight-normalized expected Clicker RPG kill gold + rare swamp gold drops (75% tap-collected)
     const entries = Object.entries(cfg.characterWeights) as [GhostKind, number][];
     const totalWeight = entries.reduce((acc, [, w]) => acc + Math.max(0, w), 0) || 1;
 
@@ -3820,13 +3816,10 @@ export function simulateDifficultyEconomyL1To20(
     for (const [kind, rawW] of entries) {
       const p = Math.max(0, rawW) / totalWeight;
       if (p <= 0) continue;
-      if (kind === 'wealthy') {
-        expectedGoldPerCatch += p * WEALTHY_COIN_EV;
-      } else {
-        // Assume players tap ~75% of rare swamp gold drops
-        expectedGoldPerCatch +=
-          p * getEffectiveGoldDropRate(kind, level) * getGoldDropAmount(kind) * 0.75;
-      }
+      const killGold = calculateNormalGhostKillGold(kind, level, safeDiff, 0);
+      const dropGold =
+        getEffectiveGoldDropRate(kind, level) * getGoldDropAmount(kind) * 0.75;
+      expectedGoldPerCatch += p * (killGold + dropGold);
     }
     ghostAndDropGoldRaw += catchesInLevel * expectedGoldPerCatch;
   }

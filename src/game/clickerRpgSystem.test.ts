@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
+  activateAbility,
   createInitialState,
   getGhostVisualBounds,
   getHudSnapshot,
@@ -53,6 +54,7 @@ import {
   purchaseHeroCritDamageUpgrade,
   purchaseHeroDoubleStrikeUpgrade,
   purchaseHeroGoldMasteryUpgrade,
+  simulateAllDifficultiesEconomyL1To20,
   saveGoldWallet,
 } from './goldEconomy';
 import {
@@ -799,3 +801,52 @@ test('23-24. Levels 1-20 pacing simulation: Hero can earn gold, upgrade Attack P
   const hitsNeededL10 = Math.ceil(getBossMaxHp(10, 'normal') / atkAtL10);
   assert.ok(hitsNeededL10 <= 35, `Expected Boss L10 hits <= 35, got ${hitsNeededL10}`);
 });
+
+test('25. Sihirli Fener strictly blocks automated Boss damage while preserving manual taps, and L1-20 economy stays monotonic', () => {
+  const rng = () => 0.42;
+  const bossState = createInitialState(430, 900, 0, 'normal');
+  startGame(bossState, rng, 10, 'normal', false);
+  bossState.levelPrepTimer = 0;
+  if (!bossState.ghosts.some((g) => g.isBoss)) {
+    spawnBossForLevel(bossState, rng);
+  }
+  const boss = bossState.ghosts.find((g) => g.isBoss)!;
+  makeGhostLiveAndTappable(bossState, boss);
+
+  // Trigger Sihirli Fener and step across 2+ auto-attack intervals
+  const res = activateAbility(bossState, 'ability_magic_lantern');
+  assert.equal(res.ok, true);
+  assert.ok(bossState.abilities.lanternRemaining > 0);
+  const hpBeforeFreeze = boss.boss!.hp;
+  for (let i = 0; i < 60; i++) {
+    stepGame(bossState, 0.04, rng);
+  }
+  assert.equal(
+    boss.boss!.hp,
+    hpBeforeFreeze,
+    'Automated attacks must NEVER reduce Boss HP while Sihirli Fener is active'
+  );
+
+  // Manual player tap on frozen Boss still deals exact base Hero Attack Power (2)
+  const sp = bossState.spawnPoints.find((s) => s.id === boss.spawnId)!;
+  const bounds = getGhostVisualBounds(boss, sp, bossState.swampMesh);
+  const manualTap = handlePointerTap(bossState, bounds.cx, bounds.hitCy, () => 0.99);
+  assert.equal(manualTap.hit, true);
+  assert.equal(boss.boss!.hp, hpBeforeFreeze - getHeroAttackPower(0));
+
+  // L1-20 economy simulation stays strictly monotonic across all 5 difficulties for 1★, 2★, and 3★
+  for (const stars of [1, 2, 3] as const) {
+    const sims = simulateAllDifficultiesEconomyL1To20(stars);
+    assert.equal(sims.length, 5);
+    for (let i = 1; i < sims.length; i++) {
+      assert.ok(
+        sims[i].totalGoldL1To20 > sims[i - 1].totalGoldL1To20,
+        `${stars}★: ${sims[i].difficulty} (${sims[i].totalGoldL1To20}) must exceed ${sims[i - 1].difficulty} (${sims[i - 1].totalGoldL1To20})`
+      );
+    }
+    const ratio = sims[sims.length - 1].totalGoldL1To20 / sims[0].totalGoldL1To20;
+    assert.ok(ratio >= 1.15 && ratio <= 1.35, `Spread ratio ${ratio.toFixed(3)} out of [1.15, 1.35]`);
+    assert.ok(sims[sims.length - 1].totalGoldL1To20 < 1000);
+  }
+});
+

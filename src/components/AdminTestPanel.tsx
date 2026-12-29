@@ -1112,7 +1112,7 @@ export function AdminTestPanel({
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 {BOSS_TEST_ENTRIES.map((entry) => {
-                  const cfg = getBossConfig(entry.level);
+                  const cfg = getBossConfig(entry.level, selectedDifficulty);
                   const baseExp = getBossDefeatBaseXp(entry.level);
                   return (
                     <button
@@ -1787,7 +1787,7 @@ export function AdminTestPanel({
                 </h3>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                   {BOSS_TEST_ENTRIES.map((entry) => {
-                    const cfg = getBossConfig(entry.level);
+                    const cfg = getBossConfig(entry.level, selectedDifficulty);
                     return (
                       <button
                         key={entry.level}

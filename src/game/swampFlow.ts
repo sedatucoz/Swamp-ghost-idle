@@ -1,6 +1,9 @@
 import { getCharacterDefinition } from './characters';
 import { computeGlobalDescentDepthPx } from './persistentSurfaceState';
-import { getSwampSpawnBounds } from './spawnLayout';
+import {
+  GHOST_VISUAL_SCALE_MULTIPLIER,
+  getSwampSpawnBounds,
+} from './spawnLayout';
 import { sampleSwampMeshHorizonY, type SwampDeformationMesh } from './swampDeformationMesh';
 import { computeSwampMorphPose } from './swampMorph';
 import type { GhostEntity, PoolSurfaceState, SpawnPoint } from './types';
@@ -193,8 +196,9 @@ export function buildSwampAttractors(
     // steep peaks, cones, or mountains ever form.
     const globalDescentPx = computeGlobalDescentDepthPx(swampDepth);
     const depthLiftFactor = 0.62 - depthFrac * 0.18;
+    const swellScale = clamp(sp.scale / GHOST_VISUAL_SCALE_MULTIPLIER, 0.55, 1.25);
     const sizeFactor = clamp(
-      def.widthScale * 0.48 + def.heightScale * 0.22 + clamp(sp.scale, 0.55, 1.25) * 0.34,
+      def.widthScale * 0.48 + def.heightScale * 0.22 + swellScale * 0.34,
       0.66,
       1.38
     );

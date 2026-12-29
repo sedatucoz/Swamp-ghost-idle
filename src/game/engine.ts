@@ -8797,7 +8797,9 @@ export function stepGame(
           g.lifecycle === 'dying' ||
           g.hp <= 0 ||
           state.scoredGhostIds.has(g.id) ||
-          !isGhostTappable(g)
+          !isGhostTappable(g) ||
+          (g.kind === 'prankster' && g.prankStage !== 'real') ||
+          (g.kind === 'fiery' && (g.fieryDodgeTimer ?? 0) > 0)
         ) {
           continue;
         }

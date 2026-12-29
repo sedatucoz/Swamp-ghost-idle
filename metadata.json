@@ -1,0 +1,8 @@
+{
+  "name": "Swamp Ghost IDLE",
+  "description": "A responsive reflex game where you tap rising swamp ghosts to score points in a fast-paced tapping challenge.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

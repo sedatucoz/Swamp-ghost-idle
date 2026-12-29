@@ -1,0 +1,1883 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    /* Living-swamp palette with swamp base color (#677F64) sampled directly from the reference ghost bodies */
+    --color-background: #5A4E4E;
+    --color-dark: #31364C;
+    --color-swamp: #677F64;
+    --color-light: #CED0DC;
+    --color-cream: #F4DBC5;
+
+    /* Semantic aliases */
+    --color-accent: var(--color-cream);
+    --color-secondary: var(--color-background);
+    --color-muted: #B2B5C4;
+
+    /* Unified living swamp surface & reference ghost body color family */
+    --color-swamp-surface: var(--color-swamp);
+    --color-ghost-body: var(--color-swamp);
+    --color-ghost-body-highlight: #728B6F;
+    --color-ghost-body-shadow: #4F624E;
+    --color-ghost-edge: var(--color-dark);
+    --color-ghost-eye-light: var(--color-light);
+    --color-ghost-eye-cream: var(--color-cream);
+
+    --font-display: 'Fraunces', Georgia, serif;
+    --font-body: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+    --font-mono: 'JetBrains Mono', ui-monospace, monospace;
+  }
+
+  html,
+  body,
+  #root {
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    background-color: #000000;
+    color: var(--color-light);
+    font-family: var(--font-body);
+    -webkit-font-smoothing: antialiased;
+    -webkit-tap-highlight-color: transparent;
+    overscroll-behavior: none;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+
+  button {
+    touch-action: manipulation;
+  }
+}
+
+.font-display {
+  font-family: var(--font-display);
+}
+
+.font-mono-num {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.hud-text-stroke {
+  text-shadow: 0 2px 0 var(--color-dark);
+}
+
+/* Original clean flat-matte minimalist UI surfaces (zero gradients, zero wood grain, zero clutter) */
+.swamp-panel {
+  background-color: var(--color-dark);
+  border: 2px solid var(--color-swamp);
+  box-shadow: 0 6px 0 rgba(25, 28, 42, 0.72);
+}
+
+.swamp-hud-box {
+  background-color: var(--color-dark);
+  border: 2px solid var(--color-swamp);
+  box-shadow: 0 3px 0 rgba(25, 28, 42, 0.65);
+}
+
+/* Shared purple-and-gold button skins: retain each component's own shape and dimensions. */
+.swamp-btn-primary {
+  background: linear-gradient(180deg, #D58AE9 0%, #A64BC5 23%, #8126A0 57%, #4A155F 100%);
+  color: #FFF9E8;
+  border: 3px solid #F8D66D;
+  outline: 1.5px solid #3B1A25;
+  outline-offset: -5px;
+  box-shadow: 0 5px 0 #24102E, 0 0 0 2px rgba(255,220,120,.72), 0 0 15px rgba(245,190,65,.2), inset 0 3px 2px rgba(255,255,255,.55), inset 0 -5px 8px rgba(25,4,35,.58);
+  text-shadow: 0 2px 2px rgba(30,8,42,.9);
+  transition: filter 110ms ease-out, transform 110ms ease-out, box-shadow 110ms ease-out;
+}
+.swamp-btn-primary:hover { filter: brightness(1.12); }
+.swamp-btn-primary:active { filter: brightness(1.06); transform: translateY(2px); }
+
+.swamp-btn-secondary {
+  background: linear-gradient(180deg, #79508E 0%, #513368 55%, #2A193A 100%);
+  color: #FFF3D1;
+  border: 2.5px solid #D7AC5D;
+  box-shadow: 0 4px 0 #120D1D, 0 0 0 1px rgba(255,220,120,.38), inset 0 2px 1px rgba(255,255,255,.3), inset 0 -3px 6px rgba(10,4,20,.58);
+  text-shadow: 0 1px 2px rgba(20,8,30,.9);
+  transition: filter 110ms ease-out, transform 110ms ease-out;
+}
+.swamp-btn-secondary:hover { filter: brightness(1.12); }
+.swamp-btn-secondary:active { filter: brightness(1.05); transform: translateY(2px); }
+
+.swamp-icon-btn {
+  background: radial-gradient(circle at 34% 24%, #D38AE7 0%, #78349A 58%, #351747 100%);
+  color: #FFE9A6;
+  border: 2.5px solid #EFC96C;
+  box-shadow: 0 4px 0 #170D20, 0 0 0 1px rgba(255,220,120,.45), inset 0 2px 1px rgba(255,255,255,.38), inset 0 -3px 6px rgba(20,4,30,.6);
+  transition: filter 110ms ease-out, transform 110ms ease-out;
+}
+.swamp-icon-btn:hover { filter: brightness(1.12); }
+.swamp-icon-btn:active { filter: brightness(1.05); transform: translateY(2px); }
+
+@keyframes swamp-level-banner-anim {
+  0% {
+    opacity: 0;
+    transform: translateY(10px) scale(0.94);
+  }
+  16% {
+    opacity: 1;
+    transform: translateY(0) scale(1.02);
+  }
+  26% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+  82% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-8px) scale(0.97);
+  }
+}
+
+.swamp-level-banner {
+  animation: swamp-level-banner-anim 1.05s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  will-change: transform, opacity;
+}
+
+@keyframes swamp-level-completed-anim {
+  0% {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  20% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.swamp-level-completed {
+  animation: swamp-level-completed-anim 0.9s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes swamp-level-next-anim {
+  0%,
+  16% {
+    opacity: 0;
+    transform: translateY(6px) scale(0.92);
+  }
+  42% {
+    opacity: 1;
+    transform: translateY(0) scale(1.04);
+  }
+  58% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.swamp-level-next {
+  animation: swamp-level-next-anim 1.0s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes swamp-level-divider-anim {
+  0% {
+    transform: scaleX(0.15);
+  }
+  38% {
+    transform: scaleX(1.1);
+  }
+  56% {
+    transform: scaleX(1);
+  }
+  100% {
+    transform: scaleX(1);
+  }
+}
+
+.swamp-level-divider {
+  animation: swamp-level-divider-anim 0.95s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  will-change: transform;
+}
+
+@keyframes swamp-combo-pop-anim {
+  0% {
+    transform: scale(1.26);
+  }
+  55% {
+    transform: scale(0.95);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+.swamp-combo-pop {
+  transform-origin: top right;
+  animation: swamp-combo-pop-anim 240ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  will-change: transform;
+}
+
+@keyframes swamp-combo-high-shake {
+  0% {
+    transform: translate3d(0, 0, 0) scale(1.12) rotate(0deg);
+  }
+  12% {
+    transform: translate3d(-2px, -1px, 0) scale(1.05) rotate(-1.3deg);
+  }
+  24% {
+    transform: translate3d(1.5px, 1px, 0) scale(1.04) rotate(1.3deg);
+  }
+  36% {
+    transform: translate3d(-1.5px, 0.5px, 0) scale(1.03) rotate(-0.9deg);
+  }
+  48% {
+    transform: translate3d(1px, -0.5px, 0) scale(1.02) rotate(0.9deg);
+  }
+  62% {
+    transform: translate3d(-1px, 0, 0) scale(1.01) rotate(-0.5deg);
+  }
+  76% {
+    transform: translate3d(1px, 0, 0) scale(1.02) rotate(0.5deg);
+  }
+  100% {
+    transform: translate3d(0, 0, 0) scale(1.02) rotate(0deg);
+  }
+}
+
+@keyframes swamp-combo-high-pulse {
+  0%,
+  100% {
+    border-color: #facc15;
+    box-shadow: 0 0 0 2px rgba(250, 204, 21, 0.55), 0 4px 10px rgba(0, 0, 0, 0.65);
+  }
+  50% {
+    border-color: #68f7e8;
+    box-shadow: 0 0 0 3px rgba(104, 247, 232, 0.55), 0 5px 12px rgba(0, 0, 0, 0.7);
+  }
+}
+
+.swamp-combo-high {
+  transform-origin: top right;
+  background: linear-gradient(180deg, #4b2a78 0%, #2c164d 55%, #1b0d33 100%);
+  color: #fff9e6;
+  border: 2px solid #facc15;
+  box-shadow: 0 0 0 2px rgba(250, 204, 21, 0.55), 0 4px 10px rgba(0, 0, 0, 0.65);
+  animation:
+    swamp-combo-high-shake 560ms cubic-bezier(0.22, 1, 0.36, 1) infinite,
+    swamp-combo-high-pulse 900ms ease-in-out infinite;
+  will-change: transform, box-shadow;
+}
+
+@keyframes swamp-combo-max-tremor {
+  0% {
+    transform: translate3d(0, 0, 0) scale(1.16) rotate(0deg);
+  }
+  10% {
+    transform: translate3d(-2.5px, -1.5px, 0) scale(1.08) rotate(-1.8deg);
+  }
+  22% {
+    transform: translate3d(2px, 1.5px, 0) scale(1.06) rotate(1.8deg);
+  }
+  34% {
+    transform: translate3d(-2px, 1px, 0) scale(1.05) rotate(-1.3deg);
+  }
+  46% {
+    transform: translate3d(1.5px, -1px, 0) scale(1.05) rotate(1.3deg);
+  }
+  60% {
+    transform: translate3d(-1.5px, 0.5px, 0) scale(1.04) rotate(-0.8deg);
+  }
+  75% {
+    transform: translate3d(1px, -0.5px, 0) scale(1.05) rotate(0.8deg);
+  }
+  100% {
+    transform: translate3d(0, 0, 0) scale(1.04) rotate(0deg);
+  }
+}
+
+@keyframes swamp-combo-max-highlight {
+  0%,
+  100% {
+    border-color: #fde047;
+    box-shadow:
+      0 0 0 2.5px rgba(253, 224, 71, 0.72),
+      0 0 14px rgba(250, 204, 21, 0.65),
+      0 5px 10px rgba(0, 0, 0, 0.72);
+  }
+  50% {
+    border-color: #7efbf0;
+    box-shadow:
+      0 0 0 3px rgba(126, 251, 240, 0.7),
+      0 0 18px rgba(104, 247, 232, 0.68),
+      0 6px 12px rgba(0, 0, 0, 0.75);
+  }
+}
+
+.swamp-combo-max {
+  transform-origin: top right;
+  background: linear-gradient(180deg, #5e2c91 0%, #37165f 55%, #200c3d 100%);
+  color: #fff9e6;
+  border: 2.5px solid #fde047;
+  box-shadow:
+    0 0 0 2.5px rgba(253, 224, 71, 0.72),
+    0 0 14px rgba(250, 204, 21, 0.65),
+    0 5px 10px rgba(0, 0, 0, 0.72);
+  animation:
+    swamp-combo-max-tremor 440ms cubic-bezier(0.22, 1, 0.36, 1) infinite,
+    swamp-combo-max-highlight 720ms ease-in-out infinite;
+  will-change: transform, box-shadow;
+}
+
+@keyframes swamp-coin-pop-anim {
+  0% {
+    transform: scale(1);
+  }
+  35% {
+    transform: scale(1.22);
+    border-color: #FACC15;
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+.swamp-coin-pop {
+  animation: swamp-coin-pop-anim 340ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  will-change: transform;
+}
+
+@keyframes swamp-heart-loss-pulse-anim {
+  0% {
+    transform: scale(1);
+    box-shadow: 0 0 0 0 rgba(239, 68, 68, 0), 0 3px 0 rgba(25, 28, 42, 0.65);
+    border-color: var(--color-swamp);
+  }
+  30% {
+    transform: scale(1.09);
+    box-shadow: 0 0 0 3px rgba(248, 113, 113, 0.52), 0 0 14px rgba(239, 68, 68, 0.65), 0 3px 0 rgba(25, 28, 42, 0.65);
+    border-color: #F87171;
+  }
+  65% {
+    transform: scale(0.98);
+    box-shadow: 0 0 0 1px rgba(248, 113, 113, 0.25), 0 0 8px rgba(239, 68, 68, 0.3), 0 3px 0 rgba(25, 28, 42, 0.65);
+    border-color: rgba(248, 113, 113, 0.65);
+  }
+  100% {
+    transform: scale(1);
+    box-shadow: 0 0 0 0 rgba(239, 68, 68, 0), 0 3px 0 rgba(25, 28, 42, 0.65);
+    border-color: var(--color-swamp);
+  }
+}
+
+.swamp-heart-loss-pulse {
+  animation: swamp-heart-loss-pulse-anim 460ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  will-change: transform, box-shadow, border-color;
+}
+
+@keyframes swamp-combo-break-anim {
+  0% {
+    transform: translate3d(0, 0, 0) scale(1.06);
+  }
+  20% {
+    transform: translate3d(-5px, 0, 0) rotate(-2deg);
+  }
+  42% {
+    transform: translate3d(5px, 0, 0) rotate(2deg);
+  }
+  64% {
+    transform: translate3d(-3px, 0, 0) rotate(-1deg);
+  }
+  84% {
+    transform: translate3d(2px, 0, 0);
+  }
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.swamp-combo-break {
+  transform-origin: top right;
+  animation: swamp-combo-break-anim 420ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  will-change: transform;
+}
+
+@keyframes swamp-combo-levelup-anim {
+  0% {
+    transform: scale(1.32);
+    box-shadow: 0 0 0 5px var(--color-cream), 0 6px 0 var(--color-dark);
+  }
+  55% {
+    transform: scale(0.96);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+.swamp-combo-levelup {
+  transform-origin: top right;
+  animation: swamp-combo-levelup-anim 380ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  will-change: transform, box-shadow;
+}
+
+@keyframes swamp-unlock-banner-anim {
+  0% {
+    opacity: 0;
+    transform: translateY(-10px) scale(0.95);
+  }
+  10% {
+    opacity: 1;
+    transform: translateY(0) scale(1.015);
+  }
+  17% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+  86% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.97);
+  }
+}
+
+.swamp-unlock-banner {
+  animation: swamp-unlock-banner-anim 3.1s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  will-change: transform, opacity;
+}
+
+.swamp-unlock-banner-medium {
+  animation: swamp-unlock-banner-anim 3.3s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  will-change: transform, opacity;
+}
+
+.swamp-unlock-banner-short {
+  animation: swamp-unlock-banner-anim 2.5s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  will-change: transform, opacity;
+}
+
+.swamp-unlock-banner-boss {
+  animation: swamp-unlock-banner-anim 4.3s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  will-change: transform, opacity;
+}
+
+@keyframes swamp-chest-shake-anim {
+  0% { transform: scale(1) rotate(0deg); }
+  15% { transform: scale(1.06) rotate(-7deg); }
+  32% { transform: scale(1.09) rotate(7deg); }
+  50% { transform: scale(1.13) rotate(-6deg); }
+  68% { transform: scale(1.16) rotate(5deg); }
+  85% { transform: scale(1.22, 0.88) rotate(0deg); }
+  100% { transform: scale(1.28) rotate(0deg); }
+}
+
+.swamp-chest-shake {
+  animation: swamp-chest-shake-anim 640ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  will-change: transform;
+}
+
+@keyframes swamp-chest-reveal-anim {
+  0% { opacity: 0; transform: scale(0.76) translateY(14px); }
+  65% { opacity: 1; transform: scale(1.04) translateY(-2px); }
+  100% { opacity: 1; transform: scale(1) translateY(0); }
+}
+
+.swamp-chest-reveal {
+  animation: swamp-chest-reveal-anim 360ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  will-change: transform, opacity;
+}
+
+@keyframes swamp-ability-guided-pulse-anim {
+  0%,
+  100% {
+    transform: scale(1);
+    box-shadow: 0 0 0 2px #FDE047, 0 0 12px rgba(253, 224, 71, 0.72), 0 3px 0 #26180E;
+  }
+  50% {
+    transform: scale(1.09);
+    box-shadow: 0 0 0 4px #FDE047, 0 0 20px rgba(253, 224, 71, 0.95), 0 4px 0 #26180E;
+  }
+}
+
+.swamp-ability-guided-pulse {
+  animation: swamp-ability-guided-pulse-anim 920ms ease-in-out infinite;
+  will-change: transform, box-shadow;
+}
+
+@keyframes swamp-celebrate-aura-anim {
+  0% {
+    opacity: 0;
+  }
+  18% {
+    opacity: 1;
+  }
+  82% {
+    opacity: 0.95;
+  }
+  100% {
+    opacity: 0.65;
+  }
+}
+
+.swamp-celebrate-aura {
+  animation: swamp-celebrate-aura-anim 2s ease-out forwards;
+  will-change: opacity;
+}
+
+@keyframes swamp-celebrate-crest-anim {
+  0% {
+    opacity: 0;
+    transform: translateY(16px) scale(0.84);
+  }
+  20% {
+    opacity: 1;
+    transform: translateY(-3px) scale(1.04);
+  }
+  34% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+  86% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+  100% {
+    opacity: 0.92;
+    transform: translateY(-4px) scale(0.98);
+  }
+}
+
+.swamp-celebrate-crest {
+  animation: swamp-celebrate-crest-anim 2s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  will-change: transform, opacity;
+}
+
+@keyframes swamp-celebrate-progress-anim {
+  0% {
+    width: 0%;
+  }
+  100% {
+    width: 100%;
+  }
+}
+
+.swamp-celebrate-progress {
+  animation: swamp-celebrate-progress-anim 1.95s linear forwards;
+  will-change: width;
+}
+
+@keyframes swamp-celebrate-spark-rise-a {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 20px, 0) scale(0.45);
+  }
+  20% {
+    opacity: 1;
+    transform: translate3d(-10px, -28px, 0) scale(1.1);
+  }
+  75% {
+    opacity: 0.9;
+    transform: translate3d(12px, -135px, 0) scale(0.95);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(-6px, -210px, 0) scale(0.3);
+  }
+}
+
+@keyframes swamp-celebrate-spark-rise-b {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 14px, 0) scale(0.4);
+  }
+  24% {
+    opacity: 1;
+    transform: translate3d(14px, -36px, 0) scale(1.15);
+  }
+  78% {
+    opacity: 0.85;
+    transform: translate3d(-10px, -150px, 0) scale(0.85);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(8px, -225px, 0) scale(0.25);
+  }
+}
+
+.swamp-celebrate-spark-1 { animation: swamp-celebrate-spark-rise-a 1.85s ease-out 0.04s forwards; }
+.swamp-celebrate-spark-2 { animation: swamp-celebrate-spark-rise-b 1.9s ease-out 0.12s forwards; }
+.swamp-celebrate-spark-3 { animation: swamp-celebrate-spark-rise-a 1.75s ease-out 0.22s forwards; }
+.swamp-celebrate-spark-4 { animation: swamp-celebrate-spark-rise-b 1.95s ease-out 0.08s forwards; }
+.swamp-celebrate-spark-5 { animation: swamp-celebrate-spark-rise-a 1.8s ease-out 0.28s forwards; }
+.swamp-celebrate-spark-6 { animation: swamp-celebrate-spark-rise-b 1.9s ease-out 0.16s forwards; }
+.swamp-celebrate-spark-7 { animation: swamp-celebrate-spark-rise-a 1.7s ease-out 0.32s forwards; }
+.swamp-celebrate-spark-8 { animation: swamp-celebrate-spark-rise-b 1.65s ease-out 0.42s forwards; }
+.swamp-celebrate-spark-9 { animation: swamp-celebrate-spark-rise-a 1.72s ease-out 0.36s forwards; }
+.swamp-celebrate-spark-10 { animation: swamp-celebrate-spark-rise-b 1.68s ease-out 0.48s forwards; }
+
+@keyframes swamp-modal-backdrop-anim {
+  0% {
+    opacity: 0;
+  }
+  100% {
+    opacity: 1;
+  }
+}
+
+.swamp-modal-backdrop {
+  animation: swamp-modal-backdrop-anim 240ms ease-out forwards;
+  will-change: opacity;
+}
+
+@keyframes swamp-modal-enter-anim {
+  0% {
+    opacity: 0;
+    transform: translateY(14px) scale(0.92);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.swamp-modal-enter {
+  animation: swamp-modal-enter-anim 320ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  will-change: transform, opacity;
+}
+
+@keyframes swamp-gift-lock-progress-anim {
+  0% {
+    transform: scaleX(0);
+  }
+  100% {
+    transform: scaleX(1);
+  }
+}
+
+.swamp-gift-lock-progress {
+  transform-origin: left center;
+  animation: swamp-gift-lock-progress-anim 2s linear forwards;
+  will-change: transform;
+}
+
+@keyframes swamp-intro-surge-veil-anim {
+  0% {
+    opacity: 0;
+  }
+  30% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0.85;
+  }
+}
+
+.swamp-intro-surge-veil {
+  animation: swamp-intro-surge-veil-anim 1s ease-out forwards;
+  will-change: opacity;
+}
+
+@keyframes swamp-star-pop-anim {
+  0% {
+    opacity: 0;
+    transform: scale(0.45) rotate(-14deg);
+  }
+  65% {
+    opacity: 1;
+    transform: scale(1.1) rotate(3deg);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) rotate(0deg);
+  }
+}
+
+.swamp-star-pop-1 {
+  animation: swamp-star-pop-anim 360ms cubic-bezier(0.16, 1, 0.3, 1) 120ms both;
+}
+
+.swamp-star-pop-2 {
+  animation: swamp-star-pop-anim 380ms cubic-bezier(0.16, 1, 0.3, 1) 240ms both;
+}
+
+.swamp-star-pop-3 {
+  animation: swamp-star-pop-anim 360ms cubic-bezier(0.16, 1, 0.3, 1) 360ms both;
+}
+
+@keyframes shop-purchase-card-glow {
+  0% {
+    box-shadow: 0 0 0 2px rgba(251, 191, 36, 0.95), 0 0 26px rgba(52, 211, 153, 0.55);
+    border-color: rgba(253, 224, 71, 0.95);
+  }
+  25% {
+    box-shadow: 0 0 0 2px rgba(52, 211, 153, 0.9), 0 0 30px rgba(251, 191, 36, 0.45);
+    border-color: rgba(110, 231, 183, 0.95);
+  }
+  75% {
+    box-shadow: 0 0 0 1px rgba(251, 191, 36, 0.55), 0 0 16px rgba(52, 211, 153, 0.25);
+    border-color: rgba(253, 224, 71, 0.65);
+  }
+  100% {
+    box-shadow: 0 0 0 0 rgba(251, 191, 36, 0), 0 0 0 rgba(52, 211, 153, 0);
+  }
+}
+
+@keyframes shop-purchase-badge-pop {
+  0% {
+    opacity: 0;
+    transform: translateY(6px) scale(0.84);
+  }
+  12% {
+    opacity: 1;
+    transform: translateY(0) scale(1.04);
+  }
+  22% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+  82% {
+    opacity: 1;
+    transform: translateY(-2px) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-8px) scale(0.95);
+  }
+}
+
+@keyframes shop-purchase-icon-shine {
+  0% {
+    filter: brightness(1) drop-shadow(0 0 0 rgba(253, 224, 71, 0));
+    transform: scale(1);
+  }
+  25% {
+    filter: brightness(1.38) drop-shadow(0 0 12px rgba(253, 224, 71, 0.85));
+    transform: scale(1.07);
+  }
+  65% {
+    filter: brightness(1.14) drop-shadow(0 0 8px rgba(52, 211, 153, 0.5));
+    transform: scale(1.02);
+  }
+  100% {
+    filter: brightness(1) drop-shadow(0 0 0 rgba(253, 224, 71, 0));
+    transform: scale(1);
+  }
+}
+
+.shop-purchase-success-card {
+  animation: shop-purchase-card-glow 2s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.shop-purchase-success-badge {
+  animation: shop-purchase-badge-pop 2s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  pointer-events: none;
+}
+
+.shop-purchase-icon-shine {
+  animation: shop-purchase-icon-shine 1.6s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+/* ========================================================================= */
+/* HOME SCREEN TRUE FULL-WIDTH RESPONSIVE LAYOUT (0 SIDE GAPS ON ALL PHONES) */
+/* ========================================================================= */
+.swamp-home-stage {
+  width: 100%;
+  height: 100%;
+  max-width: 100vw;
+}
+
+.swamp-home-art-canvas {
+  top: clamp(46px, min(7.6dvh, 16.2vw), 70px);
+  bottom: 0;
+  width: min(100vw, calc(100dvh * 0.62));
+}
+
+@media (min-width: 640px) {
+  .swamp-home-art-canvas {
+    -webkit-mask-image: linear-gradient(
+      to right,
+      transparent 0%,
+      black 8%,
+      black 92%,
+      transparent 100%
+    );
+    mask-image: linear-gradient(
+      to right,
+      transparent 0%,
+      black 8%,
+      black 92%,
+      transparent 100%
+    );
+  }
+}
+
+/* Unmasked overlay stage matching hero canvas geometry so decorative ghosts are NEVER edge-faded or cropped */
+.swamp-home-ghost-stage {
+  top: clamp(46px, min(7.6dvh, 16.2vw), 70px);
+  bottom: 0;
+  width: min(100vw, calc(100dvh * 0.62));
+  overflow: visible;
+}
+
+/* Tall mobile portrait framing (e.g. 360x800, 390x844, 412x915):
+   Scale the 1:1 aligned backdrop + Swamp Mage foreground canvas slightly wider so
+   the Swamp Mage stands proportionally closer below the SWAMP GHOST logo and the
+   lower blurred filler strip of the tall illustration is never exposed. */
+@media (max-width: 639px) and (max-aspect-ratio: 3 / 5) {
+  .swamp-home-art-canvas {
+    top: clamp(42px, min(6.6dvh, 14.5vw), 60px);
+    width: clamp(100vw, calc(100dvh * 0.535), 116vw);
+  }
+  .swamp-home-ghost-stage {
+    top: clamp(42px, min(6.6dvh, 14.5vw), 60px);
+    width: 100vw;
+  }
+}
+
+@keyframes swampTitleGhostFloatA {
+  0%,
+  100% {
+    transform: translate3d(0px, 0px, 0px) rotate(0deg);
+  }
+  50% {
+    transform: translate3d(2px, var(--ghost-float-y, -6px), 0px)
+      rotate(var(--ghost-sway-deg, 2deg));
+  }
+}
+
+@keyframes swampTitleGhostFloatB {
+  0%,
+  100% {
+    transform: translate3d(0px, 0px, 0px) rotate(0deg);
+  }
+  50% {
+    transform: translate3d(-2px, var(--ghost-float-y, -6px), 0px)
+      rotate(var(--ghost-sway-deg, -2deg));
+  }
+}
+
+@keyframes swampMasterMistDriftA {
+  0%,
+  100% {
+    transform: translate3d(-2.5%, 0px, 0px) scale(1);
+    opacity: 0.78;
+  }
+  50% {
+    transform: translate3d(2.5%, -4px, 0px) scale(1.03);
+    opacity: 1;
+  }
+}
+
+@keyframes swampMasterMistDriftB {
+  0%,
+  100% {
+    transform: translate3d(2%, 2px, 0px) scale(1);
+    opacity: 0.72;
+  }
+  50% {
+    transform: translate3d(-2%, -3px, 0px) scale(1.02);
+    opacity: 1;
+  }
+}
+
+@keyframes swampMasterMoteRise {
+  0% {
+    transform: translate3d(0px, 14px, 0px) scale(0.65);
+    opacity: 0;
+  }
+  28% {
+    opacity: 0.72;
+  }
+  72% {
+    opacity: 0.55;
+  }
+  100% {
+    transform: translate3d(6px, -44px, 0px) scale(1.05);
+    opacity: 0;
+  }
+}
+
+@keyframes swampGhostEntrySpark {
+  0% {
+    transform: scale(0.65);
+    opacity: 0;
+  }
+  35% {
+    transform: scale(1.12);
+    opacity: 0.9;
+  }
+  100% {
+    transform: scale(1.32);
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .swamp-home-ghost-stage * {
+    animation-play-state: paused !important;
+  }
+}
+
+.swamp-home-topbar {
+  height: clamp(54px, min(9.2dvh, 19.6vw), 88px);
+}
+
+.swamp-home-lower {
+  width: min(96vw, calc(100dvh * 0.58));
+  max-width: 440px;
+  container-type: inline-size;
+}
+
+.swamp-home-dock {
+  height: clamp(46px, min(7.9dvh, 16.8vw), 78px);
+}
+
+.swamp-home-dock-inner {
+  width: min(100vw, calc(100dvh * 0.62));
+  aspect-ratio: 1344 / 232;
+  container-type: inline-size;
+}
+
+/* ========================================================================= */
+/* SIMPLE SUBTLE COLOR-TINT TOUCH FEEDBACK SYSTEM (ALL SCREENS)              */
+/* Only shifts color/brightness gently; never alters borders, lines, or size */
+/* ========================================================================= */
+[data-swamp-pressed="true"]:not(.swamp-chest-shake),
+[data-swamp-pressed="true"][data-swamp-press-variant]:not(.swamp-chest-shake),
+[data-swamp-pressed="true"][data-swamp-nav-pending="true"]:not(.swamp-chest-shake) {
+  transition: filter 85ms ease-out !important;
+  filter: brightness(1.11) !important;
+}
+
+/* Transparent artwork hotspots receive a gentle warm surface tint only (zero lines/borders/scale) */
+[data-swamp-pressed="true"][data-swamp-press-variant="hotspot"]:not(.swamp-chest-shake),
+[data-swamp-pressed="true"][data-swamp-press-variant="hotspot"][data-swamp-nav-pending="true"]:not(.swamp-chest-shake) {
+  transition: background-color 85ms ease-out !important;
+  filter: none !important;
+  background-color: rgba(255, 246, 214, 0.14) !important;
+}
+
+[data-swamp-releasing="true"]:not(.swamp-chest-shake) {
+  transition: filter 100ms ease-out, background-color 100ms ease-out !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-swamp-pressed="true"]:not(.swamp-chest-shake),
+  [data-swamp-pressed="true"][data-swamp-press-variant]:not(.swamp-chest-shake),
+  [data-swamp-pressed="true"][data-swamp-nav-pending="true"]:not(.swamp-chest-shake),
+  [data-swamp-releasing="true"]:not(.swamp-chest-shake) {
+    transition: none !important;
+  }
+  .swamp-btn-primary,
+  .swamp-btn-secondary,
+  .swamp-icon-btn {
+    transition: none;
+  }
+  .swamp-chest-shake,
+  .swamp-chest-reveal,
+  .shop-purchase-success-card,
+  .shop-purchase-success-badge,
+  .shop-purchase-icon-shine,
+  .swamp-ability-guided-pulse,
+  .swamp-celebrate-aura,
+  .swamp-celebrate-crest,
+  .swamp-celebrate-progress,
+  .swamp-celebrate-spark-1,
+  .swamp-celebrate-spark-2,
+  .swamp-celebrate-spark-3,
+  .swamp-celebrate-spark-4,
+  .swamp-celebrate-spark-5,
+  .swamp-celebrate-spark-6,
+  .swamp-celebrate-spark-7,
+  .swamp-celebrate-spark-8,
+  .swamp-celebrate-spark-9,
+  .swamp-celebrate-spark-10,
+  .swamp-modal-backdrop,
+  .swamp-modal-enter,
+  .swamp-gift-lock-progress,
+  .swamp-intro-surge-veil,
+  .swamp-star-pop-1,
+  .swamp-star-pop-2,
+  .swamp-star-pop-3,
+  .swamp-level-banner,
+  .swamp-level-completed,
+  .swamp-level-next,
+  .swamp-level-divider,
+  .swamp-combo-pop,
+  .swamp-combo-high,
+  .swamp-combo-max,
+  .swamp-coin-pop,
+  .swamp-heart-loss-pulse,
+  .swamp-combo-break,
+  .swamp-combo-levelup,
+  .swamp-unlock-banner,
+  .swamp-unlock-banner-medium,
+  .swamp-unlock-banner-short,
+  .swamp-unlock-banner-boss {
+    animation: none;
+  }
+}
+
+/* ============================================================
+   REFERENCE-MATCHED SWAMP GAMEPLAY HUD STYLES
+   ============================================================ */
+.swamp-ref-wood-plaque {
+  background: linear-gradient(180deg, #6E4728 0%, #4E2F1A 52%, #3A2212 100%);
+  border: 2px solid #1C1008;
+  box-shadow:
+    inset 0 1.5px 0 rgba(255, 219, 166, 0.32),
+    inset 0 -2px 3px rgba(20, 10, 4, 0.72),
+    0 3px 6px rgba(0, 0, 0, 0.55);
+}
+
+.swamp-ref-twig-nest {
+  background: linear-gradient(180deg, #4B301E 0%, #2F1D14 100%);
+  border: 2.5px solid #22130B;
+  box-shadow:
+    inset 0 1.5px 0 rgba(191, 145, 96, 0.42),
+    inset 0 -2px 4px rgba(15, 8, 4, 0.8),
+    0 0 0 1px rgba(114, 78, 44, 0.55),
+    0 3px 7px rgba(0, 0, 0, 0.55);
+}
+
+.swamp-ref-gold-pill {
+  background: linear-gradient(180deg, #543721 0%, #372213 100%);
+  border: 2px solid #1C1008;
+  box-shadow:
+    inset 0 1.5px 0 rgba(255, 214, 150, 0.28),
+    inset 0 -2px 3px rgba(18, 10, 5, 0.75),
+    0 3px 6px rgba(0, 0, 0, 0.55);
+}
+
+.swamp-ref-plus-btn {
+  background: radial-gradient(circle at 35% 28%, #6BF094 0%, #2EC45D 55%, #198C3D 100%);
+  border: 1.8px solid #122E1A;
+  box-shadow:
+    inset 0 1.5px 1px rgba(255, 255, 255, 0.55),
+    0 2px 3px rgba(0, 0, 0, 0.55);
+}
+
+.swamp-ref-purple-btn {
+  background: radial-gradient(circle at 35% 25%, #C692FF 0%, #8C47EA 52%, #5D22B5 100%);
+  border: 2.5px solid #281B17;
+  box-shadow:
+    inset 0 2px 2px rgba(246, 226, 255, 0.52),
+    inset 0 -3px 4px rgba(48, 14, 96, 0.75),
+    0 0 0 1.5px rgba(96, 148, 72, 0.58),
+    0 3px 6px rgba(0, 0, 0, 0.58);
+}
+
+.swamp-ref-escaped-pill {
+  background: linear-gradient(180deg, #3A3257 0%, #241E3A 60%, #1A152B 100%);
+  border: 2px solid #161124;
+  box-shadow:
+    inset 0 1.5px 0 rgba(196, 181, 253, 0.34),
+    inset 0 -2px 3px rgba(10, 7, 20, 0.78),
+    0 3px 6px rgba(0, 0, 0, 0.52);
+}
+
+.swamp-ref-xp-frame {
+  background: linear-gradient(180deg, #563722 0%, #362114 54%, #25160D 100%);
+  border: 2px solid #190E08;
+  box-shadow:
+    inset 0 1.5px 0 rgba(255, 217, 160, 0.32),
+    inset 0 -2px 3px rgba(14, 7, 4, 0.85),
+    0 3px 8px rgba(0, 0, 0, 0.58);
+}
+
+.swamp-ref-xp-trough {
+  background: linear-gradient(180deg, #12394A 0%, #175468 48%, #103242 100%);
+  border: 1.5px solid #2FD6CC;
+  box-shadow:
+    inset 0 2px 5px rgba(4, 18, 28, 0.72),
+    inset 0 0 10px rgba(72, 245, 232, 0.28),
+    0 0 8px rgba(56, 236, 224, 0.35);
+}
+
+.swamp-ref-xp-fill {
+  background: linear-gradient(180deg, #99FFF5 0%, #39F0DF 45%, #16BECB 100%);
+  box-shadow:
+    0 0 14px rgba(74, 250, 238, 0.85),
+    inset 0 1.5px 1px rgba(255, 255, 255, 0.85);
+}
+
+.swamp-ref-combo-card {
+  background: linear-gradient(180deg, #3A2F58 0%, #241D3B 55%, #1A142C 100%);
+  border: 2px solid #594A78;
+  box-shadow:
+    0 0 0 1.5px #140F22,
+    inset 0 1.5px 0 rgba(226, 216, 255, 0.28),
+    inset 0 -2px 4px rgba(10, 7, 18, 0.8),
+    0 4px 10px rgba(0, 0, 0, 0.62);
+}
+
+.swamp-ref-ability-slot {
+  background: linear-gradient(180deg, #4B372B 0%, #2D211D 52%, #1D1617 100%);
+  border: 2px solid #6E5540;
+  box-shadow:
+    0 0 0 1.8px #150E0A,
+    inset 0 1.5px 0 rgba(255, 224, 178, 0.32),
+    inset 0 -3px 5px rgba(12, 8, 6, 0.85),
+    0 4px 8px rgba(0, 0, 0, 0.6);
+}
+
+.swamp-ref-ability-slot-well {
+  background: radial-gradient(circle at 50% 42%, #293347 0%, #171D2B 72%, #10131E 100%);
+  border: 1.5px solid #16100C;
+  box-shadow: inset 0 2px 5px rgba(0, 0, 0, 0.78);
+}
+
+/* ============================================================
+   UNIFIED SWAMP FANTASY UI THEME (START CONFIRM, VICTORY, DEALS, MODALS)
+   ============================================================ */
+.swamp-theme-wood-frame {
+  background: linear-gradient(180deg, #2A1940 0%, #1E1131 54%, #150C24 100%);
+  border: 4px solid #7C4D27;
+  box-shadow:
+    0 24px 60px rgba(0, 0, 0, 0.84),
+    0 0 0 2px #211107,
+    inset 0 0 0 2px rgba(235, 185, 98, 0.45),
+    inset 0 22px 44px rgba(108, 60, 166, 0.24);
+}
+
+.swamp-theme-btn-gold {
+  background: linear-gradient(180deg, #FFE268 0%, #F4B324 46%, #CC770D 100%);
+  border: 2.5px solid #592D07;
+  color: #FFFDF2;
+  text-shadow: 0 2px 2px rgba(82, 34, 4, 0.9);
+  box-shadow:
+    0 5px 14px rgba(0, 0, 0, 0.55),
+    0 0 18px rgba(250, 204, 21, 0.34),
+    inset 0 2px 1px rgba(255, 252, 224, 0.85),
+    inset 0 -3px 5px rgba(140, 62, 6, 0.72),
+    0 0 0 1.5px rgba(253, 224, 71, 0.65);
+  transition: transform 110ms ease-out, filter 110ms ease-out;
+}
+
+.swamp-theme-btn-gold:hover {
+  filter: brightness(1.06);
+}
+
+.swamp-theme-btn-gold:active {
+  transform: translateY(1px) scale(0.985);
+}
+
+.swamp-theme-btn-purple {
+  background: linear-gradient(180deg, #6A379B 0%, #4A2376 52%, #311552 100%);
+  border: 2.5px solid #B58546;
+  color: #FFF7E4;
+  text-shadow: 0 1.5px 2px rgba(18, 6, 36, 0.92);
+  box-shadow:
+    0 5px 14px rgba(0, 0, 0, 0.55),
+    inset 0 1.5px 1px rgba(240, 210, 255, 0.35),
+    inset 0 -3px 6px rgba(22, 7, 42, 0.8),
+    0 0 0 1.5px rgba(32, 16, 8, 0.85);
+  transition: transform 110ms ease-out, filter 110ms ease-out;
+}
+
+.swamp-theme-btn-purple:hover {
+  filter: brightness(1.08);
+}
+
+.swamp-theme-btn-purple:active {
+  transform: translateY(1px) scale(0.985);
+}
+
+.swamp-theme-btn-teal {
+  background: linear-gradient(180deg, #2FA39A 0%, #1C7473 50%, #124E52 100%);
+  border: 2px solid #76EFE2;
+  color: #F2FFFD;
+  text-shadow: 0 1.5px 2px rgba(4, 28, 32, 0.9);
+  box-shadow:
+    0 4px 12px rgba(0, 0, 0, 0.5),
+    0 0 14px rgba(45, 212, 191, 0.28),
+    inset 0 1.5px 1px rgba(204, 251, 241, 0.52),
+    inset 0 -3px 5px rgba(8, 38, 42, 0.78);
+  transition: transform 110ms ease-out, filter 110ms ease-out;
+}
+
+.swamp-theme-btn-teal:hover {
+  filter: brightness(1.08);
+}
+
+.swamp-theme-btn-teal:active {
+  transform: translateY(1px) scale(0.985);
+}
+
+.swamp-theme-close-orange {
+  background: radial-gradient(circle at 34% 28%, #FF9F4A 0%, #E8581C 52%, #9E2A0B 100%);
+  border: 2.5px solid #4A1708;
+  color: #FFF7DE;
+  box-shadow:
+    0 4px 12px rgba(0, 0, 0, 0.62),
+    0 0 0 2px rgba(246, 196, 98, 0.72),
+    inset 0 2px 1.5px rgba(255, 232, 185, 0.65),
+    inset 0 -2.5px 4px rgba(96, 18, 4, 0.75);
+  transition: transform 110ms ease-out, filter 110ms ease-out;
+}
+
+.swamp-theme-close-orange:hover {
+  filter: brightness(1.08);
+}
+
+.swamp-theme-close-orange:active {
+  transform: scale(0.94);
+}
+
+.swamp-deal-card-crystal {
+  background: linear-gradient(180deg, rgba(20, 62, 74, 0.96) 0%, rgba(12, 36, 48, 0.98) 100%);
+  border: 2px solid #4FC4BD;
+  box-shadow:
+    0 8px 20px rgba(0, 0, 0, 0.45),
+    0 0 16px rgba(45, 212, 191, 0.16),
+    inset 0 1px 0 rgba(165, 243, 252, 0.32),
+    inset 0 -3px 10px rgba(4, 18, 26, 0.72);
+}
+
+.swamp-deal-card-gold {
+  background: linear-gradient(180deg, rgba(66, 48, 26, 0.96) 0%, rgba(36, 25, 16, 0.98) 100%);
+  border: 2px solid #D9A246;
+  box-shadow:
+    0 8px 20px rgba(0, 0, 0, 0.45),
+    0 0 14px rgba(245, 184, 56, 0.14),
+    inset 0 1px 0 rgba(254, 240, 138, 0.3),
+    inset 0 -3px 10px rgba(18, 10, 4, 0.75);
+}
+
+.swamp-victory-shelf-plank {
+  background: linear-gradient(180deg, #9C6436 0%, #734623 55%, #4A2B14 100%);
+  border: 2px solid #241308;
+  box-shadow:
+    0 6px 12px rgba(0, 0, 0, 0.65),
+    inset 0 2px 0 rgba(242, 196, 136, 0.42),
+    inset 0 -3px 4px rgba(24, 12, 5, 0.75);
+}
+
+/* ============================================================
+   LEVEL COMPLETE SCREEN — 5 SWAMP GHOST ANIMATIONS (GIF MATCHED)
+   Compositor-only transform/opacity/filter animations.
+   ============================================================ */
+@keyframes swampVcGhostNormal {
+  0%, 100% { transform: translateY(0px) rotate(-1.5deg) scaleY(1); }
+  25% { transform: translateY(-4px) rotate(1.5deg) scaleY(1.02); }
+  48% { transform: translateY(-2px) rotate(0deg) scaleY(0.96); }
+  52% { transform: translateY(-2px) rotate(0deg) scaleY(1); }
+  75% { transform: translateY(-3px) rotate(-1.8deg) scaleY(1.01); }
+}
+
+@keyframes swampVcGhostSmall {
+  0%, 100% { transform: translateY(0px) scale(1, 1); }
+  22% { transform: translateY(-10px) scale(0.96, 1.07); }
+  42% { transform: translateY(1px) scale(1.06, 0.92); }
+  62% { transform: translateY(-7px) scale(0.98, 1.04); }
+  80% { transform: translateY(0px) scale(1.03, 0.96); }
+}
+
+@keyframes swampVcGhostTall {
+  0%, 100% { transform: translateY(0px) scaleX(1) scaleY(1); }
+  35% { transform: translateY(-8px) scaleX(0.93) scaleY(1.13); }
+  55% { transform: translateY(-9px) scaleX(0.92) scaleY(1.15); }
+  82% { transform: translateY(1px) scaleX(1.04) scaleY(0.95); }
+}
+
+@keyframes swampVcGhostFat {
+  0%, 100% { transform: translateY(0px) scaleX(1) scaleY(1); }
+  30% { transform: translateY(2px) scaleX(1.09) scaleY(0.9); }
+  58% { transform: translateY(-7px) scaleX(0.94) scaleY(1.07); }
+  84% { transform: translateY(1px) scaleX(1.04) scaleY(0.96); }
+}
+
+@keyframes swampVcGhostFast {
+  0%, 100% { transform: translateX(0px) translateY(0px) rotate(0deg); }
+  18% { transform: translateX(-7px) translateY(-4px) rotate(-7deg); }
+  38% { transform: translateX(6px) translateY(-2px) rotate(6deg); }
+  56% { transform: translateX(-5px) translateY(-5px) rotate(-5deg); }
+  76% { transform: translateX(7px) translateY(-2px) rotate(7deg); }
+}
+
+@keyframes swampVcGhostReveal {
+  0% {
+    filter: brightness(0) drop-shadow(0 0 0 rgba(94, 234, 212, 0));
+    transform: scale(0.92);
+    opacity: 0.78;
+  }
+  45% {
+    filter: brightness(1.5) drop-shadow(0 0 18px rgba(94, 234, 212, 0.9));
+    transform: scale(1.08);
+    opacity: 1;
+  }
+  100% {
+    filter: brightness(1) drop-shadow(0 6px 10px rgba(0, 0, 0, 0.65));
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+
+.swamp-vc-ghost-normal {
+  transform-origin: 50% 90%;
+  animation: swampVcGhostNormal 2.2s ease-in-out infinite;
+}
+
+.swamp-vc-ghost-small {
+  transform-origin: 50% 92%;
+  animation: swampVcGhostSmall 1.5s cubic-bezier(0.35, 0, 0.25, 1) infinite;
+}
+
+.swamp-vc-ghost-tall {
+  transform-origin: 50% 95%;
+  animation: swampVcGhostTall 1.95s ease-in-out infinite;
+}
+
+.swamp-vc-ghost-fat {
+  transform-origin: 50% 92%;
+  animation: swampVcGhostFat 1.8s ease-in-out infinite;
+}
+
+.swamp-vc-ghost-fast {
+  transform-origin: 50% 88%;
+  animation: swampVcGhostFast 1.35s ease-in-out infinite;
+}
+
+.swamp-vc-ghost-reveal {
+  animation: swampVcGhostReveal 950ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+/* ============================================================
+   GAMEPLAY LIFE-LOSS CENTER HEART (0.6s NON-BLOCKING FLASH + PULSE)
+   ============================================================ */
+@keyframes swampCenterHeartLoss {
+  0% {
+    opacity: 0;
+    transform: scale(0.62);
+  }
+  20% {
+    opacity: 0.88;
+    transform: scale(1.16);
+  }
+  45% {
+    opacity: 0.74;
+    transform: scale(0.97);
+  }
+  70% {
+    opacity: 0.68;
+    transform: scale(1.09);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.24);
+  }
+}
+
+.swamp-center-heart-loss {
+  animation: swampCenterHeartLoss 620ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+/* ============================================================
+   COMBO VISUAL FEEDBACK & MILESTONES (5x / 10x / 20x / 30x / 50x)
+   ============================================================ */
+@keyframes swampComboFlash {
+  0% { opacity: 0; }
+  25% { opacity: 0.55; }
+  100% { opacity: 0; }
+}
+
+@keyframes swampComboEdgeWave {
+  0% { opacity: 0; transform: scale(1.03); }
+  22% { opacity: 0.92; transform: scale(1); }
+  72% { opacity: 0.6; transform: scale(1); }
+  100% { opacity: 0; transform: scale(0.99); }
+}
+
+@keyframes swampComboBurstPop {
+  0% { opacity: 0; transform: translate(-50%, -50%) scale(0.55); }
+  22% { opacity: 1; transform: translate(-50%, -50%) scale(1.08); }
+  75% { opacity: 0.95; transform: translate(-50%, -50%) scale(1); }
+  100% { opacity: 0; transform: translate(-50%, -56%) scale(1.06); }
+}
+
+@keyframes swampComboParticleFly {
+  0% { opacity: 0; transform: translate(0, 0) scale(0.5); }
+  20% { opacity: 1; }
+  100% { opacity: 0; transform: translate(var(--dx, 0px), var(--dy, -44px)) scale(1.15); }
+}
+
+@keyframes swampComboMilestoneShake {
+  0% { transform: scale(1) rotate(0deg); }
+  20% { transform: scale(1.16) rotate(-4deg); }
+  45% { transform: scale(1.12) rotate(4deg); }
+  70% { transform: scale(1.06) rotate(-2deg); }
+  100% { transform: scale(1) rotate(0deg); }
+}
+
+.swamp-combo-start-flash {
+  animation: swampComboFlash 420ms ease-out forwards;
+}
+
+.swamp-combo-edge-wave {
+  animation: swampComboEdgeWave 950ms ease-out forwards;
+}
+
+.swamp-combo-milestone-banner {
+  animation: swampComboBurstPop 1150ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.swamp-combo-particle {
+  animation: swampComboParticleFly 820ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.swamp-combo-badge-milestone-shake {
+  animation: swampComboMilestoneShake 560ms ease-out;
+}
+
+/* ============================================================
+   SHOP CURTAIN & PURPLE PATTERNED BACKDROP (DARK SWAMP FANTASY)
+   ============================================================ */
+.swamp-shop-curtain-bg {
+  background-color: #211038;
+  background-image:
+    radial-gradient(circle at 20% 18%, rgba(168, 85, 247, 0.22) 0%, transparent 44%),
+    radial-gradient(circle at 82% 24%, rgba(45, 212, 191, 0.14) 0%, transparent 42%),
+    repeating-linear-gradient(
+      135deg,
+      rgba(139, 92, 246, 0.08) 0px,
+      rgba(139, 92, 246, 0.08) 12px,
+      rgba(20, 10, 38, 0.14) 12px,
+      rgba(20, 10, 38, 0.14) 24px
+    );
+}
+
+.swamp-shop-awning-scallop {
+  background: repeating-linear-gradient(
+    90deg,
+    #6B21A8 0px,
+    #6B21A8 28px,
+    #4C1D95 28px,
+    #4C1D95 56px
+  );
+  border-bottom: 3px solid #E5B55C;
+  box-shadow:
+    0 6px 14px rgba(0, 0, 0, 0.55),
+    inset 0 2px 0 rgba(254, 240, 138, 0.45);
+}
+
+@keyframes swampMapGhostFloat {
+  0%,
+  100% {
+    transform: translate3d(0, 0px, 0);
+  }
+  50% {
+    transform: translate3d(0, -4px, 0);
+  }
+}
+
+.swamp-map-ghost-float {
+  animation: swampMapGhostFloat 3.8s ease-in-out infinite;
+  will-change: transform;
+}
+
+@keyframes swampMapLanternBreath {
+  0%,
+  100% {
+    opacity: 0.94;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+.swamp-map-lantern-breath {
+  animation: swampMapLanternBreath 3.4s ease-in-out infinite;
+  will-change: opacity;
+}
+
+/* ============================================================
+   6-TIER COMBO UI & EXCITED KÜÇÜK HAYALET MASCOT (SEC 19-21)
+   Strictly GPU-composited (transform/opacity) on HUD Combo only
+   ============================================================ */
+@keyframes swampComboTextPulse1 {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.07); }
+}
+
+@keyframes swampComboLightSweep {
+  0% { transform: translateX(-140%) skewX(-20deg); opacity: 0; }
+  20% { opacity: 0.72; }
+  80% { opacity: 0.72; }
+  100% { transform: translateX(220%) skewX(-20deg); opacity: 0; }
+}
+
+@keyframes swampComboSubtleShake {
+  0%, 100% { transform: translate3d(0, 0, 0) rotate(0deg); }
+  25% { transform: translate3d(-1.5px, -0.5px, 0) rotate(-1deg); }
+  50% { transform: translate3d(1.5px, 0.5px, 0) rotate(1deg); }
+  75% { transform: translate3d(-1px, 0, 0) rotate(-0.6deg); }
+}
+
+@keyframes swampComboEnergyBorder {
+  0%, 100% { box-shadow: 0 0 10px rgba(192, 132, 252, 0.65), 0 0 18px rgba(250, 204, 21, 0.45), inset 0 0 8px rgba(254, 240, 138, 0.3); }
+  50% { box-shadow: 0 0 16px rgba(250, 204, 21, 0.85), 0 0 26px rgba(168, 85, 247, 0.75), inset 0 0 12px rgba(254, 240, 138, 0.55); }
+}
+
+@keyframes swampComboExpandRing {
+  0% { transform: scale(0.86); opacity: 0.85; }
+  100% { transform: scale(1.42); opacity: 0; }
+}
+
+@keyframes swampComboGoldSparkle {
+  0%, 100% { transform: translate3d(0, 0, 0) scale(0.55); opacity: 0.25; }
+  45% { transform: translate3d(0, -5px, 0) scale(1.2); opacity: 1; }
+  80% { transform: translate3d(0, -9px, 0) scale(0.8); opacity: 0.5; }
+}
+
+@keyframes swampComboTier6Burst {
+  0%, 100% { transform: scale(1); }
+  35% { transform: scale(1.045); }
+  65% { transform: scale(0.99); }
+}
+
+/* 6-Tier Combo UI Card Styles */
+.swamp-combo-text-tier1 { animation: swampComboTextPulse1 900ms ease-in-out infinite; }
+.swamp-combo-text-tier2 { animation: swampComboTextPulse1 760ms ease-in-out infinite; }
+.swamp-combo-text-tier3 { animation: swampComboTextPulse1 650ms ease-in-out infinite; }
+.swamp-combo-text-tier4 { animation: swampComboTextPulse1 560ms ease-in-out infinite; }
+.swamp-combo-text-tier5 { animation: swampComboTextPulse1 480ms ease-in-out infinite; }
+.swamp-combo-text-tier6 { animation: swampComboTextPulse1 400ms ease-in-out infinite; }
+
+.swamp-combo-ui-tier1 {
+  border-color: rgba(216, 180, 254, 0.82);
+  transform-origin: left bottom;
+}
+
+.swamp-combo-ui-tier2 {
+  border-color: rgba(250, 204, 21, 0.88);
+  box-shadow: 0 0 12px rgba(168, 85, 247, 0.58), 0 0 16px rgba(250, 204, 21, 0.42);
+  transform-origin: left bottom;
+}
+
+.swamp-combo-ui-tier3 {
+  border-color: rgba(253, 224, 71, 0.95);
+  transform-origin: left bottom;
+  animation: swampComboEnergyBorder 1.15s ease-in-out infinite, swampComboSubtleShake 520ms ease-in-out infinite;
+}
+
+.swamp-combo-ui-tier4 {
+  border-color: #FEF08A;
+  transform-origin: left bottom;
+  animation: swampComboEnergyBorder 0.9s ease-in-out infinite, swampComboSubtleShake 440ms ease-in-out infinite;
+}
+
+.swamp-combo-ui-tier5 {
+  border-color: #FEF08A;
+  transform-origin: left bottom;
+  animation: swampComboEnergyBorder 0.72s ease-in-out infinite, swampComboSubtleShake 380ms ease-in-out infinite;
+}
+
+.swamp-combo-ui-tier6 {
+  border-color: #FFFBEB;
+  transform-origin: left bottom;
+  animation: swampComboEnergyBorder 0.58s ease-in-out infinite, swampComboTier6Burst 620ms ease-in-out infinite;
+}
+
+.swamp-combo-sweep-bar {
+  animation: swampComboLightSweep 1.35s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+.swamp-combo-expand-ring {
+  animation: swampComboExpandRing 1.05s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+  will-change: transform, opacity;
+}
+
+.swamp-combo-gold-sparkle {
+  animation: swampComboGoldSparkle 920ms ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+/* 6-Tier Excited Küçük Hayalet Mascot Keyframes (Combo Panel ONLY) */
+@keyframes swampComboMascotTier1 {
+  0%, 100% { transform: translate3d(-50%, 0px, 0) rotate(-3deg); }
+  50% { transform: translate3d(-50%, -3px, 0) rotate(3deg); }
+}
+
+@keyframes swampComboMascotTier2 {
+  0%, 100% { transform: translate3d(-50%, 0px, 0) rotate(-5deg) scale(1); }
+  45% { transform: translate3d(-50%, -5.5px, 0) rotate(5deg) scale(1.05); }
+  75% { transform: translate3d(-50%, -1px, 0) rotate(-3deg) scale(0.98); }
+}
+
+@keyframes swampComboMascotTier3 {
+  0%, 100% { transform: translate3d(-50%, 0px, 0) rotate(-7deg) scale(1, 0.96); }
+  40% { transform: translate3d(-50%, -8px, 0) rotate(7deg) scale(1.07, 1.09); }
+  75% { transform: translate3d(-50%, -1px, 0) rotate(-4deg) scale(1.04, 0.95); }
+}
+
+@keyframes swampComboMascotTier4 {
+  0%, 100% { transform: translate3d(-50%, 0px, 0) rotate(-9deg) scale(1.02, 0.95); }
+  35% { transform: translate3d(-50%, -10px, 0) rotate(9deg) scale(1.11, 1.12); }
+  65% { transform: translate3d(-50%, -2px, 0) rotate(-6deg) scale(1.06, 0.96); }
+}
+
+@keyframes swampComboMascotTier5 {
+  0%, 100% { transform: translate3d(-50%, 0px, 0) rotate(-11deg) scale(1.04, 0.94); }
+  30% { transform: translate3d(-50%, -12px, 0) rotate(11deg) scale(1.14, 1.15); }
+  60% { transform: translate3d(-50%, -3px, 0) rotate(-9deg) scale(1.08, 0.95); }
+}
+
+@keyframes swampComboMascotTier6 {
+  0%, 100% { transform: translate3d(-50%, -1px, 0) rotate(-12deg) scale(1.08); }
+  25% { transform: translate3d(-50%, -14px, 0) rotate(0deg) scale(1.2); }
+  50% { transform: translate3d(-50%, -12px, 0) rotate(12deg) scale(1.16); }
+  75% { transform: translate3d(-50%, -3px, 0) rotate(-8deg) scale(1.1); }
+}
+
+.swamp-combo-mascot-idle {
+  transform: translate3d(-50%, 0px, 0);
+  transition: transform 220ms ease-out;
+}
+
+.swamp-combo-mascot-tier1 {
+  animation: swampComboMascotTier1 1.05s ease-in-out infinite;
+  will-change: transform;
+}
+
+.swamp-combo-mascot-tier2 {
+  animation: swampComboMascotTier2 0.78s ease-in-out infinite;
+  will-change: transform;
+}
+
+.swamp-combo-mascot-tier3 {
+  animation: swampComboMascotTier3 0.62s cubic-bezier(0.34, 1.4, 0.64, 1) infinite;
+  will-change: transform;
+}
+
+.swamp-combo-mascot-tier4 {
+  animation: swampComboMascotTier4 0.52s cubic-bezier(0.34, 1.5, 0.64, 1) infinite;
+  will-change: transform;
+}
+
+.swamp-combo-mascot-tier5 {
+  animation: swampComboMascotTier5 0.44s cubic-bezier(0.34, 1.55, 0.64, 1) infinite;
+  will-change: transform;
+}
+
+.swamp-combo-mascot-tier6 {
+  animation: swampComboMascotTier6 0.46s cubic-bezier(0.34, 1.6, 0.64, 1) infinite;
+  will-change: transform;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .swamp-vc-ghost-normal,
+  .swamp-vc-ghost-small,
+  .swamp-vc-ghost-tall,
+  .swamp-vc-ghost-fat,
+  .swamp-vc-ghost-fast,
+  .swamp-vc-ghost-reveal,
+  .swamp-center-heart-loss,
+  .swamp-combo-start-flash,
+  .swamp-combo-edge-wave,
+  .swamp-combo-milestone-banner,
+  .swamp-combo-particle,
+  .swamp-combo-badge-milestone-shake,
+  .swamp-combo-text-tier1,
+  .swamp-combo-text-tier2,
+  .swamp-combo-text-tier3,
+  .swamp-combo-text-tier4,
+  .swamp-combo-text-tier5,
+  .swamp-combo-text-tier6,
+  .swamp-combo-ui-tier3,
+  .swamp-combo-ui-tier4,
+  .swamp-combo-ui-tier5,
+  .swamp-combo-ui-tier6,
+  .swamp-combo-sweep-bar,
+  .swamp-combo-expand-ring,
+  .swamp-combo-gold-sparkle,
+  .swamp-combo-mascot-tier1,
+  .swamp-combo-mascot-tier2,
+  .swamp-combo-mascot-tier3,
+  .swamp-combo-mascot-tier4,
+  .swamp-combo-mascot-tier5,
+  .swamp-combo-mascot-tier6,
+  .swamp-map-ghost-float,
+  .swamp-map-lantern-breath {
+    animation: none;
+  }
+}
+
+/* ========================================================================= */
+/* LOW-END ANDROID ('eco') PERFORMANCE PROFILE GPU OVERDRAW OPTIMIZATION     */
+/* Neutralizes expensive multi-pass backdrop-filter blurs while preserving   */
+/* crisp Swamp Ghost dark fantasy legibility and exact layout/colors.        */
+/* ========================================================================= */
+[data-perf-profile="eco"] [class*="backdrop-blur"] {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+
+
+
+/* LEVEL COMPLETE — staged entrance choreography; layout and gameplay remain unchanged */
+@keyframes swampVcBoardEnter {
+  0% { opacity: 0; transform: translateY(34px) scale(.88); filter: blur(3px); }
+  68% { opacity: 1; transform: translateY(-5px) scale(1.025); filter: blur(0); }
+  100% { opacity: 1; transform: translateY(0) scale(1); }
+}
+@keyframes swampVcStarLand {
+  0% { opacity: 0; transform: translateY(-42px) scale(.45) rotate(-18deg); }
+  62% { opacity: 1; transform: translateY(5px) scale(1.16) rotate(5deg); }
+  82% { transform: translateY(-3px) scale(.96) rotate(-2deg); }
+  100% { opacity: 1; transform: translateY(0) scale(1) rotate(0); }
+}
+@keyframes swampVcRibbonDrop {
+  0% { opacity: 0; transform: translateY(-26px) scaleX(.78); }
+  72% { opacity: 1; transform: translateY(3px) scaleX(1.025); }
+  100% { opacity: 1; transform: translateY(0) scaleX(1); }
+}
+@keyframes swampVcGhostRise {
+  0% { opacity: 0; transform: translateY(26px) scale(.72); }
+  70% { opacity: 1; transform: translateY(-5px) scale(1.04); }
+  100% { opacity: 1; transform: translateY(0) scale(1); }
+}
+@keyframes swampVcCtaPulse {
+  0%, 100% { filter: brightness(1); }
+  50% { filter: brightness(1.13) drop-shadow(0 0 12px rgba(250,204,21,.48)); }
+}
+.swamp-vc-board { animation: swampVcBoardEnter 680ms cubic-bezier(.2,.85,.25,1) both; }
+.swamp-vc-star { opacity: 0; animation: swampVcStarLand 560ms cubic-bezier(.2,.8,.2,1) both; }
+.swamp-vc-star-left { animation-delay: 180ms; }
+.swamp-vc-star-center { animation-delay: 280ms; }
+.swamp-vc-star-right { animation-delay: 380ms; }
+.swamp-vc-ribbon { opacity: 0; animation: swampVcRibbonDrop 480ms 520ms cubic-bezier(.2,.8,.2,1) both; }
+.swamp-vc-lineup { animation: swampVcGhostRise 650ms 720ms cubic-bezier(.2,.8,.2,1) both; }
+.swamp-vc-ghost-entry { animation: swampVcGhostRise 520ms 820ms cubic-bezier(.2,.8,.2,1) both; }
+.swamp-vc-cta { animation: swampVcCtaPulse 2.2s 1.25s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) {
+  .swamp-vc-board, .swamp-vc-star, .swamp-vc-ribbon, .swamp-vc-lineup, .swamp-vc-ghost-entry, .swamp-vc-cta { animation: none !important; opacity: 1; }
+}
+
+
+/* Video-reference victory stage: purple radial burst, star glints and celebratory confetti. */
+.swamp-vc-video-backdrop {
+  background:
+    radial-gradient(ellipse at 50% 43%, rgba(91, 43, 139, .72) 0%, rgba(37, 20, 67, .92) 44%, #100D28 100%);
+}
+.swamp-vc-video-backdrop > * { display: none !important; }
+.swamp-vc-video-backdrop::before {
+  content: "";
+  position: absolute;
+  inset: -35%;
+  background: repeating-conic-gradient(from -8deg at 50% 42%,
+    rgba(171, 111, 232, .16) 0deg 7deg,
+    rgba(20, 12, 42, 0) 7deg 18deg);
+  opacity: .9;
+  animation: swampVcVictoryRays 18s linear infinite;
+}
+.swamp-vc-video-backdrop::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background-image:
+    radial-gradient(circle at 7% 18%, #FFE47A 0 2px, transparent 3px),
+    radial-gradient(circle at 18% 34%, #F9D66B 0 1.5px, transparent 3px),
+    radial-gradient(circle at 84% 17%, #FFF0A6 0 2px, transparent 3px),
+    radial-gradient(circle at 92% 39%, #E8C8FF 0 2px, transparent 3px),
+    radial-gradient(circle at 12% 67%, #F7D66E 0 2px, transparent 3px),
+    radial-gradient(circle at 88% 74%, #FFE47A 0 1.5px, transparent 3px),
+    radial-gradient(circle at 53% 12%, #FFF4C2 0 1.5px, transparent 3px);
+  opacity: .82;
+  animation: swampVcVictoryTwinkle 2.8s ease-in-out infinite alternate;
+}
+@keyframes swampVcVictoryRays {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+@keyframes swampVcVictoryTwinkle {
+  from { opacity: .42; }
+  to { opacity: .95; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .swamp-vc-video-backdrop::before,
+  .swamp-vc-video-backdrop::after { animation: none; }
+}
+
+/* ============================================================
+   STAGE 2: HERO UPGRADE SCREEN — SHORT CRISP FEEDBACK ANIMATIONS
+   ============================================================ */
+@keyframes swampHeroValuePop {
+  0% { transform: scale(1); filter: brightness(1); }
+  38% { transform: scale(1.22); filter: brightness(1.3); }
+  75% { transform: scale(0.96); filter: brightness(1.08); }
+  100% { transform: scale(1); filter: brightness(1); }
+}
+
+@keyframes swampHeroCardFlash {
+  0% {
+    box-shadow: 0 0 0 0 rgba(250, 204, 21, 0), 0 6px 18px rgba(38, 22, 12, 0.22);
+    border-color: #8B5E2A;
+  }
+  28% {
+    box-shadow: 0 0 0 3px rgba(253, 224, 71, 0.85), 0 0 22px rgba(52, 211, 153, 0.45), 0 8px 20px rgba(38, 22, 12, 0.26);
+    border-color: #EAB308;
+  }
+  100% {
+    box-shadow: 0 0 0 0 rgba(250, 204, 21, 0), 0 6px 18px rgba(38, 22, 12, 0.22);
+    border-color: #8B5E2A;
+  }
+}
+
+@keyframes swampHeroGoldDelta {
+  0% { opacity: 0; transform: translateY(6px) scale(0.88); }
+  18% { opacity: 1; transform: translateY(0) scale(1.04); }
+  76% { opacity: 1; transform: translateY(-6px) scale(1); }
+  100% { opacity: 0; transform: translateY(-14px) scale(0.94); }
+}
+
+@keyframes swampHeroPortraitPulse {
+  0% {
+    box-shadow: 0 8px 20px rgba(0, 0, 0, 0.6), inset 0 0 18px rgba(94, 234, 212, 0.22);
+    transform: scale(1);
+  }
+  36% {
+    box-shadow: 0 0 22px rgba(104, 247, 232, 0.72), 0 0 0 2px rgba(253, 224, 71, 0.85), inset 0 0 24px rgba(104, 247, 232, 0.45);
+    transform: scale(1.05);
+  }
+  100% {
+    box-shadow: 0 8px 20px rgba(0, 0, 0, 0.6), inset 0 0 18px rgba(94, 234, 212, 0.22);
+    transform: scale(1);
+  }
+}
+
+.swamp-hero-value-pop {
+  animation: swampHeroValuePop 380ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  will-change: transform, filter;
+}
+
+.swamp-hero-card-flash {
+  animation: swampHeroCardFlash 620ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  will-change: box-shadow, border-color;
+}
+
+.swamp-hero-gold-delta {
+  animation: swampHeroGoldDelta 920ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  will-change: transform, opacity;
+}
+
+.swamp-hero-portrait-pulse {
+  animation: swampHeroPortraitPulse 520ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  will-change: transform, filter;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .swamp-hero-value-pop,
+  .swamp-hero-card-flash,
+  .swamp-hero-gold-delta,
+  .swamp-hero-portrait-pulse {
+    animation: none !important;
+  }
+}
+

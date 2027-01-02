@@ -454,7 +454,7 @@ export const InGameHeroUpgradeBar: React.FC<InGameHeroUpgradeBarProps> = ({
                   e.currentTarget.blur();
                   handleBuy(card.id, card.onBuy);
                 }}
-                className={`group relative flex h-[43px] sm:h-[44px] w-full min-w-0 flex-col justify-between sm:flex-row sm:items-center sm:justify-between overflow-hidden rounded-[7px] border px-[4px] py-[2px] sm:px-2 sm:py-[3px] text-left transition-all duration-150 cursor-pointer focus-visible:outline-2 focus-visible:outline-[#FDE047] ${
+                className={`group relative flex h-[48px] min-[390px]:h-[50px] sm:h-[46px] w-full min-w-0 flex-col justify-between sm:flex-row sm:items-center sm:justify-between overflow-hidden rounded-[7px] border px-[4px] py-[2.5px] sm:px-2 sm:py-[3px] text-left transition-all duration-150 cursor-pointer focus-visible:outline-2 focus-visible:outline-[#FDE047] ${
                   isFlashing
                     ? 'border-[#FEF08A] bg-gradient-to-b from-[#3E2866] to-[#24153E] ring-1 ring-[#FDE047]/90 scale-[0.98]'
                     : card.affordable
@@ -463,13 +463,13 @@ export const InGameHeroUpgradeBar: React.FC<InGameHeroUpgradeBarProps> = ({
                 }`}
               >
                 {/* Row 1 (Mobile) / Left Block (Desktop): Icon + Upgrade Name (+ Desktop Stat Preview) */}
-                <div className="flex min-w-0 w-full sm:w-auto sm:flex-1 items-center gap-[2.5px] sm:gap-1.5">
+                <div className="flex min-w-0 w-full sm:w-auto sm:flex-1 items-center gap-[3px] sm:gap-1.5">
                   <span className="flex h-[12px] w-[12px] sm:h-[17px] sm:w-[17px] shrink-0 items-center justify-center">
                     {card.icon}
                   </span>
                   <div className="min-w-0 flex-1">
                     <div className="flex items-baseline gap-1 min-w-0">
-                      <span className="truncate font-display text-[6.8px] min-[390px]:text-[7.2px] sm:text-[10.5px] font-extrabold leading-none tracking-[-0.025em] sm:tracking-[-0.01em] text-[#F8F3FF] drop-shadow-[0_1px_1px_rgba(0,0,0,0.9)]">
+                      <span className="truncate font-display text-[7.5px] min-[390px]:text-[8px] sm:text-[10.5px] font-extrabold leading-none tracking-[-0.01em] sm:tracking-[-0.01em] text-[#F8F3FF] drop-shadow-[0_1px_1px_rgba(0,0,0,0.9)]">
                         {card.title}
                       </span>
                       {/* Desktop inline level right beside title */}
@@ -480,7 +480,7 @@ export const InGameHeroUpgradeBar: React.FC<InGameHeroUpgradeBarProps> = ({
                     {/* Desktop single-line current → next stat preview */}
                     <div
                       data-testid={`ingame-upgrade-stat-desktop-${card.testKey}`}
-                      className="hidden sm:flex items-center gap-[2px] mt-[2px] truncate font-mono-num text-[8.2px] font-bold leading-none tracking-[-0.01em] tabular-nums whitespace-nowrap"
+                      className="hidden sm:flex items-center gap-[2px] mt-[2px] truncate font-mono-num text-[8.5px] font-bold leading-none tracking-[-0.01em] tabular-nums whitespace-nowrap"
                     >
                       <span className="text-[#E6DFF5]">{card.currentDisplay}</span>
                       <span className="text-[#FDE68A]" aria-hidden="true">→</span>
@@ -493,7 +493,7 @@ export const InGameHeroUpgradeBar: React.FC<InGameHeroUpgradeBarProps> = ({
                 {/* Row 2 (Mobile Only): Compact Single-Line Current → Next Stat Info */}
                 <div
                   data-testid={`ingame-upgrade-value-${card.testKey}`}
-                  className="sm:hidden w-full truncate font-mono-num text-[5.7px] min-[390px]:text-[6.1px] font-bold leading-none tracking-[-0.03em] tabular-nums whitespace-nowrap"
+                  className="sm:hidden w-full truncate font-mono-num text-[6.5px] min-[390px]:text-[7px] font-bold leading-none tracking-[-0.015em] tabular-nums whitespace-nowrap"
                 >
                   <span className="text-[#E6DFF5]">{card.currentDisplay}</span>
                   <span className="text-[#FDE68A] mx-[1px]" aria-hidden="true">→</span>
@@ -505,14 +505,14 @@ export const InGameHeroUpgradeBar: React.FC<InGameHeroUpgradeBarProps> = ({
                 <div className="flex w-full sm:w-auto items-center justify-between sm:justify-end gap-1 min-w-0">
                   <span
                     data-testid={`ingame-upgrade-level-${card.testKey}`}
-                    className="sm:hidden font-mono-num text-[6.7px] min-[390px]:text-[7.2px] font-bold leading-none text-[#C4B5E0] tabular-nums whitespace-nowrap"
+                    className="sm:hidden font-mono-num text-[7px] min-[390px]:text-[7.5px] font-bold leading-none text-[#C4B5E0] tabular-nums whitespace-nowrap"
                   >
                     Sv.{card.levelNum}
                   </span>
 
                   <span
                     data-testid={`ingame-upgrade-btn-${card.testKey}`}
-                    className={`inline-flex h-[15px] sm:h-[22px] shrink-0 items-center justify-center gap-[2px] sm:gap-1 rounded-[4px] border px-[4px] sm:px-1.5 font-mono-num text-[8px] min-[390px]:text-[8.5px] sm:text-[11px] font-black leading-none tabular-nums whitespace-nowrap transition-colors ${
+                    className={`inline-flex h-[16px] sm:h-[22px] shrink-0 items-center justify-center gap-[2px] sm:gap-1 rounded-[4px] border px-[4px] sm:px-1.5 font-mono-num text-[8px] min-[390px]:text-[8.5px] sm:text-[11px] font-black leading-none tabular-nums whitespace-nowrap transition-colors ${
                       card.affordable
                         ? 'border-[#FFF1B8]/90 bg-gradient-to-b from-[#F8CE5D] via-[#E5AA33] to-[#C88818] text-[#221103] shadow-[0_1px_4px_rgba(245,197,74,0.4)]'
                         : 'border-[#967A45]/70 bg-gradient-to-b from-[#7E663A] to-[#584524] text-[#F5E7C4]'

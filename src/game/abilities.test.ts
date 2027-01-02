@@ -21,6 +21,7 @@ import {
   startGame,
   stepGame,
 } from './engine';
+import { getHeroAttackPower } from './heroAttack';
 import {
   consumeAbilityCharge,
   createInitialGoldWallet,
@@ -93,12 +94,12 @@ test('Ability 1 (Sihirli Fener): freezes all ghosts & Boss for 3s, allows taps, 
   assert.equal(bossState.missedCount, bossMissesBefore, 'missedCount must NOT increase while frozen');
   assert.equal(boss.phaseTime, bossPhaseTimeBefore, 'Boss movement/phase timer must remain frozen');
 
-  // Player CAN still tap & damage frozen Boss
+  // Player CAN still tap & damage frozen Boss (deals base Hero Attack Power)
   const spBoss = bossState.spawnPoints.find((s) => s.id === boss.spawnId)!;
   const bBoss = getGhostVisualBounds(boss, spBoss, bossState.swampMesh);
   const tapBoss = handlePointerTap(bossState, bBoss.cx, bBoss.hitCy, rng);
   assert.equal(tapBoss.hit, true, 'Player must be able to tap frozen Boss');
-  assert.equal(boss.boss.hp, bossHpBefore - 1);
+  assert.equal(boss.boss.hp, bossHpBefore - getHeroAttackPower(0));
 
   // Finish remaining 1.5s -> Boss resumes cleanly
   for (let i = 0; i < 40; i++) {
@@ -251,8 +252,9 @@ test('Ability 3 (Sihirli Ağ): immobilizes strictly 1 normal ghost for 3s and NE
   // Catching the netted ghost clears the net immediately
   const sp = state.spawnPoints.find((s) => s.id === netted.spawnId)!;
   const b = getGhostVisualBounds(netted, sp, state.swampMesh);
-  // Tap up to requiredHits in case a multi-tap ghost was targeted
-  for (let k = 0; k < 4 && state.abilities.nettedGhostId === netted.id; k++) {
+  // Tap enough times to defeat the netted ghost under Clicker RPG HP scaling
+  const maxTaps = Math.ceil(netted.hp / getHeroAttackPower(0)) + 4;
+  for (let k = 0; k < maxTaps && state.abilities.nettedGhostId === netted.id; k++) {
     handlePointerTap(state, b.cx, b.hitCy, rng);
   }
   assert.equal(state.abilities.nettedGhostId, null);

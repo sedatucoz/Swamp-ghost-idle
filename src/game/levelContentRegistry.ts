@@ -20,6 +20,10 @@ export const PLAYABLE_CONTENT_MAX_LEVEL = 20;
 export const FUTURE_PLANNED_MAX_LEVEL = 100;
 export const NORMAL_LEVEL_KILL_TARGET = 10;
 export const BOSS_LEVEL_KILL_TARGET = 1;
+/** Global HP balance multiplier applied strictly once to final Normal/Special Ghost HP */
+export const GHOST_HP_BALANCE_MULTIPLIER = 2;
+/** Global HP balance multiplier applied strictly once to final Boss HP */
+export const BOSS_HP_BALANCE_MULTIPLIER = 2;
 
 export type LevelBandId =
   | 'group_1_swamp_basics'
@@ -150,16 +154,57 @@ export function getReferencePlayerDamage(level: number): number {
 }
 
 /**
- * Base Normal Ghost HP formula:
- *   HP(L) = Math.ceil(5 * D(L) * (1 + 0.01 * ((L - 1) % 10)))
- * Examples:
- *   L1  = 10, L10 = 11, L11 = 15, L20 = 17.
+ * Smooth progressive Base Normal Ghost HP (pre-2x multiplier) across Levels 1–20+.
+ * Eliminates both the harsh Level 1 Usta/Passive wall and the flat L1–19 plateau so
+ * normal ghost HP scales harmoniously with multi-upgrade Hero combat power growth:
+ *   HP_pre(L) = Math.ceil(6 + 1.08 * n + 0.056 * n * n)  where n = L - 1
+ * Examples (pre-2x -> final Normal x2):
+ *   L1  = 6  -> 12 HP (Kolay 8, Normal 12, Usta 14)
+ *   L5  = 12 -> 24 HP
+ *   L9  = 19 -> 38 HP
+ *   L10 = 21 -> 42 HP (Boss 10 base)
+ *   L11 = 23 -> 46 HP
+ *   L15 = 33 -> 66 HP
+ *   L19 = 44 -> 88 HP
+ *   L20 = 47 -> 94 HP (Boss 20 base)
  */
 export function getBaseNormalGhostHp(level: number): number {
   const safeLevel = Math.max(1, Math.floor(Number.isFinite(level) ? level : 1));
-  const refDmg = getReferencePlayerDamage(safeLevel);
-  const stepInBand = (safeLevel - 1) % 10;
-  return Math.max(1, Math.ceil(5 * refDmg * (1 + 0.01 * stepInBand)));
+  const n = safeLevel - 1;
+  return Math.max(1, Math.ceil(6 + 1.08 * n + 0.056 * n * n));
+}
+
+/**
+ * Expected baseline Hero Attack Power benchmark for a given level.
+ * Used strictly by `computeCombatPowerHpScale` as a soft over-power cushion.
+ */
+export function getExpectedHeroAttackPowerForLevel(level: number): number {
+  const safeLevel = Math.max(1, Math.floor(Number.isFinite(level) ? level : 1));
+  return 2 + 0.62 * (safeLevel - 1);
+}
+
+/**
+ * Soft sub-linear spawn-time-only HP cushion when a player significantly out-scales
+ * the level's expected attack power (e.g., via heavy chest/replay farming).
+ * - Returns strictly `1.0` when `heroAttackPower` is omitted or at/below expected power
+ *   (NEVER punishes standard or passive progression).
+ * - Sub-linear (`1 + 0.36 * (ratio - 1)^0.72`, capped at `2.0x`) so upgrading ALWAYS
+ *   makes kills noticeably faster while preventing late levels from collapsing to 3-second melts.
+ * - Evaluated strictly at ghost/Boss spawn time — NEVER mutates living ghosts on screen.
+ */
+export function computeCombatPowerHpScale(
+  level: number,
+  heroAttackPower?: number
+): number {
+  if (heroAttackPower === undefined || !Number.isFinite(heroAttackPower) || heroAttackPower <= 0) {
+    return 1.0;
+  }
+  const expected = getExpectedHeroAttackPowerForLevel(level);
+  if (heroAttackPower <= expected) {
+    return 1.0;
+  }
+  const ratio = heroAttackPower / expected;
+  return Math.min(2.0, 1 + 0.36 * Math.pow(ratio - 1, 0.72));
 }
 
 /**
@@ -194,50 +239,73 @@ export function getSpeciesGoldMultiplier(kind: GhostKind): number {
 
 /**
  * Boss HP multiplier formula:
- *   BossMultiplier = Math.min(25, 20 + (tier - 1) * 0.5)
- * Tier 1 (L10) = 20.0, Tier 2 (L20) = 20.5, hard-capped at 25.0.
+ *   Tier 1 (L10) = 21.0, Tier 2 (L20) = 25.0, scaling smoothly to cap 30.0.
  */
 export function getBossHpMultiplierForTier(tier: number): number {
   const safeTier = Math.max(1, Math.floor(Number.isFinite(tier) ? tier : 1));
-  return Math.min(25, 20 + (safeTier - 1) * 0.5);
+  if (safeTier === 1) return 23.0;
+  if (safeTier === 2) return 27.0;
+  return Math.min(32.0, 27.0 + (safeTier - 2) * 1.25);
 }
 
 /**
- * Computes final integer Boss HP for a Boss level and difficulty:
- *   BossHP = Math.max(1, Math.round(NormalHP(L) * BossMultiplier * difficultyHpMult))
+ * Difficulty Boss HP scale (keeps Easy forgiving yet exciting, Normal crisp, Master intense).
+ */
+function getBossDifficultyHpMultiplier(difficulty: DifficultyId = 'normal'): number {
+  const resolved = resolveDifficultyId(difficulty);
+  if (resolved === 'easy' || resolved === 'very_easy') return 0.74;
+  if (resolved === 'master') return 1.14;
+  return 1.0;
+}
+
+/**
+ * Computes final integer Boss HP for a Boss level, difficulty, and optional spawn-time heroAttackPower:
+ *   previousHp = Math.max(1, Math.round(NormalHP(L) * BossMultiplier * bossDiffMult * powerScale))
+ *   BossHP = Math.max(1, Math.round(previousHp * BOSS_HP_BALANCE_MULTIPLIER))
  */
 export function computeBossMaxHpForLevel(
   bossLevel: number,
-  difficulty: DifficultyId = 'normal'
+  difficulty: DifficultyId = 'normal',
+  heroAttackPower?: number
 ): number {
   const safeLevel = Math.max(10, Math.floor(Number.isFinite(bossLevel) ? bossLevel : 10));
   const tier = Math.max(1, Math.floor(safeLevel / 10));
   const normalHp = getBaseNormalGhostHp(safeLevel);
   const bossMult = getBossHpMultiplierForTier(tier);
-  const diffMult = getDifficultyHpMultiplier(difficulty);
-  return Math.max(1, Math.round(normalHp * bossMult * diffMult));
+  const diffMult = getBossDifficultyHpMultiplier(difficulty);
+  const powerScale = computeCombatPowerHpScale(safeLevel, heroAttackPower);
+  const preBalanceHp = Math.max(1, Math.round(normalHp * bossMult * diffMult * powerScale));
+  return Math.max(1, Math.round(preBalanceHp * BOSS_HP_BALANCE_MULTIPLIER));
 }
 
 /**
- * Computes final integer Normal Ghost HP for species, level, and difficulty:
- *   GhostHP = Math.max(1, Math.round(HP(L) * speciesHpMult * difficultyHpMult))
+ * Computes final integer Normal Ghost HP for species, level, difficulty, and optional spawn-time heroAttackPower:
+ *   previousHp = Math.max(1, Math.round(HP(L) * speciesHpMult * difficultyHpMult * powerScale))
+ *   GhostHP = Math.max(1, Math.round(previousHp * GHOST_HP_BALANCE_MULTIPLIER))
  */
 export function computeNormalGhostHp(
   kind: GhostKind,
   level: number,
-  difficulty: DifficultyId = 'normal'
+  difficulty: DifficultyId = 'normal',
+  heroAttackPower?: number
 ): number {
   const baseHp = getBaseNormalGhostHp(level);
   const speciesMult = getSpeciesHpMultiplier(kind);
   const diffMult = getDifficultyHpMultiplier(difficulty);
-  return Math.max(1, Math.round(baseHp * speciesMult * diffMult));
+  const powerScale = computeCombatPowerHpScale(level, heroAttackPower);
+  const preBalanceHp = Math.max(1, Math.round(baseHp * speciesMult * diffMult * powerScale));
+  return Math.max(1, Math.round(preBalanceHp * GHOST_HP_BALANCE_MULTIPLIER));
 }
 
 /**
- * Base guaranteed gold for a normal ghost kill by level band:
- * - Levels 1–10:  2 gold
- * - Levels 11–20: 4 gold
- * Future bands registered later can supply their own `baseGhostGold`.
+ * Smooth continuous base guaranteed gold (pre-0.5x kill-gold balance scale) across Levels 1–20+.
+ * Eliminates the abrupt 2x Level 11 cliff while scaling organically with rising upgrade costs:
+ * - Level 1:  2.60 (effective 1.30)
+ * - Level 5:  3.88 (effective 1.94)
+ * - Level 10: 5.48 (effective 2.74)
+ * - Level 11: 5.80 (effective 2.90)
+ * - Level 15: 7.08 (effective 3.54)
+ * - Level 19: 8.36 (effective 4.18)
  */
 export function getBaseGhostGoldForLevel(level: number): number {
   const safeLevel = Math.max(1, Math.floor(Number.isFinite(level) ? level : 1));
@@ -245,10 +313,7 @@ export function getBaseGhostGoldForLevel(level: number): number {
   if (registered) {
     return registered.baseGhostGold;
   }
-  if (safeLevel <= 10) return 2;
-  if (safeLevel <= 20) return 4;
-  // Extensible formula fallback ONLY if invoked for future bands after registration
-  return 2 * Math.max(1, Math.ceil(safeLevel / 10));
+  return Number((2.6 + 0.32 * (safeLevel - 1)).toFixed(2));
 }
 
 // ============================================================================
@@ -260,8 +325,8 @@ const LEVEL_10_BOSS_SPEC: BossLevelContentSpec = Object.freeze({
   tier: 1,
   kind: 'rare',
   name: 'Bataklık Kralı',
-  hpMultiplier: getBossHpMultiplierForTier(1), // 20.0
-  firstVictoryBaseGold: 8,
+  hpMultiplier: getBossHpMultiplierForTier(1), // 21.0
+  firstVictoryBaseGold: 44, // 22 effective base gold after 0.5x kill-gold balance scale
   replayGoldRatio: 0.25,
   baseXp: 100,
   timeLimitSeconds: 135,
@@ -272,8 +337,8 @@ const LEVEL_20_BOSS_SPEC: BossLevelContentSpec = Object.freeze({
   tier: 2,
   kind: 'giant',
   name: 'Dev Hayalet',
-  hpMultiplier: getBossHpMultiplierForTier(2), // 20.5
-  firstVictoryBaseGold: 15,
+  hpMultiplier: getBossHpMultiplierForTier(2), // 25.0
+  firstVictoryBaseGold: 76, // 38 effective base gold after 0.5x kill-gold balance scale
   replayGoldRatio: 0.25,
   baseXp: 200,
   timeLimitSeconds: 150,
@@ -313,7 +378,7 @@ function buildBuiltinLevels1To20(): ReadonlyMap<number, LevelContentDefinition> 
         isBossLevel: false,
         killTarget: NORMAL_LEVEL_KILL_TARGET,
         referenceDamage: getReferencePlayerDamage(lvl),
-        baseNormalHp: getBaseNormalGhostHp(lvl),
+        baseNormalHp: computeNormalGhostHp('normal', lvl, 'normal'),
         baseGhostGold: 2,
         ghostSpecies: Object.freeze([...group1SpeciesByLevel[lvl]]),
         ...(group1Intro[lvl] ? { introducedSpecies: group1Intro[lvl] } : {}),
@@ -331,7 +396,7 @@ function buildBuiltinLevels1To20(): ReadonlyMap<number, LevelContentDefinition> 
       isBossLevel: true,
       killTarget: BOSS_LEVEL_KILL_TARGET,
       referenceDamage: getReferencePlayerDamage(10),
-      baseNormalHp: getBaseNormalGhostHp(10),
+      baseNormalHp: computeNormalGhostHp('normal', 10, 'normal'),
       baseGhostGold: 2,
       ghostSpecies: Object.freeze(['rare'] as const),
       boss: LEVEL_10_BOSS_SPEC,
@@ -369,7 +434,7 @@ function buildBuiltinLevels1To20(): ReadonlyMap<number, LevelContentDefinition> 
         isBossLevel: false,
         killTarget: NORMAL_LEVEL_KILL_TARGET,
         referenceDamage: getReferencePlayerDamage(lvl),
-        baseNormalHp: getBaseNormalGhostHp(lvl),
+        baseNormalHp: computeNormalGhostHp('normal', lvl, 'normal'),
         baseGhostGold: 4,
         ghostSpecies: Object.freeze([...group2SpeciesByLevel[lvl]]),
         ...(group2Intro[lvl] ? { introducedSpecies: group2Intro[lvl] } : {}),
@@ -387,7 +452,7 @@ function buildBuiltinLevels1To20(): ReadonlyMap<number, LevelContentDefinition> 
       isBossLevel: true,
       killTarget: BOSS_LEVEL_KILL_TARGET,
       referenceDamage: getReferencePlayerDamage(20),
-      baseNormalHp: getBaseNormalGhostHp(20),
+      baseNormalHp: computeNormalGhostHp('normal', 20, 'normal'),
       baseGhostGold: 4,
       ghostSpecies: Object.freeze(['giant'] as const),
       boss: LEVEL_20_BOSS_SPEC,
@@ -444,7 +509,7 @@ export function registerFutureLevelBandPack(pack: FutureLevelBandPack): {
         isBossLevel: isBoss,
         killTarget: isBoss ? BOSS_LEVEL_KILL_TARGET : NORMAL_LEVEL_KILL_TARGET,
         referenceDamage: getReferencePlayerDamage(lvl),
-        baseNormalHp: getBaseNormalGhostHp(lvl),
+        baseNormalHp: computeNormalGhostHp('normal', lvl, 'normal'),
         baseGhostGold: Math.max(1, pack.baseGhostGold),
         ghostSpecies: Object.freeze([...species]),
         ...(isBoss && pack.bossSpec ? { boss: pack.bossSpec } : {}),
@@ -520,11 +585,12 @@ export function getHighestAvailableContentLevel(): number {
 }
 
 export function getLevelKillTarget(level: number): number {
-  const entry = getLevelContentDefinition(level);
+  const safeLevel = Math.max(1, Math.floor(Number.isFinite(level) ? level : 1));
+  const entry = getLevelContentDefinition(safeLevel);
   if (entry.available) {
     return entry.killTarget;
   }
-  return level % 10 === 0 ? BOSS_LEVEL_KILL_TARGET : NORMAL_LEVEL_KILL_TARGET;
+  return safeLevel % 10 === 0 ? BOSS_LEVEL_KILL_TARGET : NORMAL_LEVEL_KILL_TARGET;
 }
 
 export function getBossContentSpec(bossLevel: number): BossLevelContentSpec | null {

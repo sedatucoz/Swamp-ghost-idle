@@ -181,8 +181,9 @@ test('Requirement 2: Home difficulty panel uses compact full-width frame artwork
   );
 
   const cssSrc = readSrc('src/index.css');
-  assert.ok(cssSrc.includes('aspect-ratio: 1344 / 790'), 'Compact difficulty panel must use 1344/790 aspect ratio');
-  assert.ok(cssSrc.includes('width: min(100vw, calc(100dvh * 0.62))'), 'Home panel must fill phone width edge-to-edge');
+  assert.ok(cssSrc.includes('aspect-ratio: 1344 / 232'), 'Compact home dock must preserve 1344/232 aspect ratio');
+  assert.ok(cssSrc.includes('.swamp-home-lower'), 'Home lower container class must be defined');
+  assert.ok(cssSrc.includes('width: min(100vw, calc(100dvh * 0.62))'), 'Home dock must fill phone width edge-to-edge');
 });
 
 test('Requirement 3: Button press feedback keeps ~0.4s navigation transition and uses gentle color tint only', () => {

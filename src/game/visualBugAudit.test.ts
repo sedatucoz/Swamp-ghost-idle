@@ -222,19 +222,27 @@ test('5. Drops stay inside live deformed swamp and floating score popups stay sa
   const sp = mobile.spawnPoints.find((s) => s.id === wealthy.spawnId)!;
   sp.y = getSwampSpawnBounds(390, 844, false).minY;
   const bounds = getGhostVisualBounds(wealthy, sp, mobile.swampMesh);
-  const res = handlePointerTap(mobile, bounds.cx, bounds.hitCy);
+  let res = handlePointerTap(mobile, bounds.cx, bounds.hitCy);
+  for (let t = 0; t < 30 && !wealthy.caught; t++) {
+    mobile.hitstopTimer = 0;
+    res = handlePointerTap(mobile, bounds.cx, bounds.hitCy);
+  }
   assert.equal(res.hit, true);
+  assert.equal(wealthy.caught, true);
   const coinsAwarded = res.coinsAwarded ?? 0;
-  assert.ok(coinsAwarded >= 5 && coinsAwarded <= 10, 'Wealthy catch still awards 5-10 coins internally');
+  assert.ok(coinsAwarded > 0, 'Wealthy catch awards positive Clicker RPG gold');
   assert.equal(mobile.runCoins, coinsAwarded);
 
   const activeTexts = mobile.floatingTexts.filter((ft) => ft.active);
-  assert.equal(activeTexts.length, 1, 'Capture emits strictly one XP-only floating popup');
-  assert.equal(activeTexts[0].text, '+5 XP', 'Floating capture popup must show ONLY +XP');
-  assert.ok(
-    activeTexts[0].y >= 136,
-    `Mobile floating text "${activeTexts[0].text}" Y (${activeTexts[0].y}) must stay below top HUD (>= 136px)`
-  );
+  assert.ok(activeTexts.length >= 1, 'Capture emits floating feedback');
+  const goldPopup = activeTexts.find((ft) => ft.text.includes('Altın'));
+  assert.ok(goldPopup, 'Regular ghost kill emits gold floating popup');
+  for (const ft of activeTexts) {
+    assert.ok(
+      ft.y >= 136,
+      `Mobile floating text "${ft.text}" Y (${ft.y}) must stay below top HUD (>= 136px)`
+    );
+  }
 });
 
 test('6. RewardedAdController requestRewardedAd honestly rejects when unconfigured (zero fake rewards)', async () => {

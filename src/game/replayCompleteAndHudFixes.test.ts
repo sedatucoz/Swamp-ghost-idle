@@ -51,14 +51,16 @@ function playLevelToCompletion(
     if (!state.ghosts.some((g) => g.isBoss && !g.caught)) {
       spawnBossForLevel(state, rng);
     }
+    for (let f = 0; f < 30; f++) {
+      state.heroAutoAttack.timer = -999;
+      stepGame(state, 0.05, rng);
+    }
     let defeated = false;
-    for (let safety = 0; safety < 240 && !defeated; safety++) {
-      for (let f = 0; f < 4; f++) {
-        stepGame(state, 0.05, rng);
-      }
-      const boss = state.ghosts.find((g) => g.isBoss && !g.caught);
-      if (boss) {
-        const sp = state.spawnPoints.find((s) => s.id === boss.spawnId)!;
+    const boss = state.ghosts.find((g) => g.isBoss && !g.caught);
+    if (boss) {
+      const sp = state.spawnPoints.find((s) => s.id === boss.spawnId)!;
+      for (let safety = 0; safety < 2000 && !defeated && !boss.caught; safety++) {
+        state.hitstopTimer = 0;
         const b = getGhostVisualBounds(boss, sp, state.swampMesh);
         const res = handlePointerTap(state, b.cx, b.hitCy, rng);
         if (res.bossDefeated) {
@@ -79,20 +81,25 @@ function playLevelToCompletion(
   }
 
   let completed = false;
-  for (let safety = 0; safety < 120 && !completed; safety++) {
+  for (let safety = 0; safety < 240 && !completed; safety++) {
+    state.heroAutoAttack.timer = -999;
     if (state.ghosts.filter((g) => !g.caught && !g.ambient).length === 0) {
       spawnRandomGhost(state, rng);
     }
     for (let f = 0; f < 16; f++) {
+      state.heroAutoAttack.timer = -999;
       stepGame(state, 0.08, rng);
     }
     const target = state.ghosts.find((g) => !g.caught && !g.ambient && g.emergeProgress > 0.35);
     if (target) {
       const sp = state.spawnPoints.find((s) => s.id === target.spawnId)!;
-      const b = getGhostVisualBounds(target, sp, state.swampMesh);
-      const res = handlePointerTap(state, b.cx, b.hitCy, rng);
-      if (res.leveledUpTo) {
-        completed = true;
+      for (let t = 0; t < 25 && !target.caught && !completed; t++) {
+        state.hitstopTimer = 0;
+        const b = getGhostVisualBounds(target, sp, state.swampMesh);
+        const res = handlePointerTap(state, b.cx, b.hitCy, rng);
+        if (res.leveledUpTo) {
+          completed = true;
+        }
       }
     }
   }

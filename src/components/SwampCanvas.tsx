@@ -73,6 +73,7 @@ import {
   HERO_BASE_CRIT_DAMAGE_MULT,
   HERO_BASE_DOUBLE_STRIKE_CHANCE_PCT,
   HERO_BASE_GOLD_MASTERY_PCT,
+  normalizeFractionalGoldCarry,
 } from '../game/heroAttack';
 import { MAX_GAME_LEVEL, MAX_PLAYABLE_RELEASE_LEVEL } from '../game/levels';
 import { evaluateLevelItemIntroPhase } from '../game/levelItemGifts';
@@ -225,6 +226,7 @@ export interface SwampCanvasHandle {
   setPermanentMaxLives: (maxLives: number) => void;
   grantCurrentLives: (amount: number, source: 'chest' | 'ghost_drop' | 'shop_purchase') => number;
   beginLevelCompleteRetreat: (durationSec?: number) => void;
+  syncFractionalGoldCarry: (carry: number) => void;
 }
 
 interface SwampCanvasProps {
@@ -1087,6 +1089,11 @@ export const SwampCanvas = memo(function SwampCanvas({
         if (!st) return;
         enterLevelCompleteRetreat(st, durationSec);
         syncHudRef.current();
+      },
+      syncFractionalGoldCarry(carry: number) {
+        const st = stateRef.current;
+        if (!st) return;
+        st.fractionalGoldCarry = normalizeFractionalGoldCarry(carry);
       },
     }),
     []
@@ -2551,6 +2558,15 @@ export const SwampCanvas = memo(function SwampCanvas({
           }
         }
       } else if (result.hit && result.bossHit) {
+        renderer.spawnManualTapImpact({
+          x,
+          y,
+          scale: result.isCrit ? 1.25 : 1.12,
+          isCrit: result.isCrit,
+          isDoubleStrike: result.isDoubleStrike,
+          isBossHit: true,
+          comboTier: nextComboMult,
+        });
         if (!gameState.isAdminTest) {
           onGameplayEventRef.current?.({
             type: 'valid_tap',
@@ -2616,16 +2632,47 @@ export const SwampCanvas = memo(function SwampCanvas({
             isBoss: true,
             rewardPoints: bossRewardPoints,
             isAdminTest: gameState.isAdminTest,
+            fractionalGoldCarry: gameState.fractionalGoldCarry,
           });
         } else {
-          swampAudio.playBossHit(result.bossHp ?? 1, result.bossMaxHp ?? 50);
-          triggerHapticFeedback({ vibrationEnabled: vibrationEnabledRef.current }, 16);
+          swampAudio.playBossHit(
+            result.bossHp ?? 1,
+            result.bossMaxHp ?? 50,
+            Boolean(result.isCrit)
+          );
+          if (result.secondaryHits && result.secondaryHits.length > 0) {
+            swampAudio.playSecondaryProc(result.secondaryHits[0].effect);
+          }
+          triggerHapticFeedback(
+            { vibrationEnabled: vibrationEnabledRef.current },
+            result.isCrit ? [14, 18] : 16
+          );
         }
       } else if (result.prankFakeout) {
         swampAudio.playBubble();
       } else if (result.hit && result.partialHit) {
-        swampAudio.playBossHit(result.ghostHp ?? 1, result.ghostMaxHp ?? 2);
-        triggerHapticFeedback({ vibrationEnabled: vibrationEnabledRef.current }, 14);
+        renderer.spawnManualTapImpact({
+          x,
+          y,
+          scale: result.isCrit ? 1.18 : 1.0,
+          isCrit: result.isCrit,
+          isDoubleStrike: result.isDoubleStrike,
+          isBossHit: false,
+          comboTier: nextComboMult,
+        });
+        swampAudio.playManualHit(
+          result.ghostHp ?? 1,
+          result.ghostMaxHp ?? 2,
+          Boolean(result.isCrit),
+          gameState.streak
+        );
+        if (result.secondaryHits && result.secondaryHits.length > 0) {
+          swampAudio.playSecondaryProc(result.secondaryHits[0].effect);
+        }
+        triggerHapticFeedback(
+          { vibrationEnabled: vibrationEnabledRef.current },
+          result.isCrit ? [12, 16] : 12
+        );
         if (!gameState.isAdminTest) {
           onGameplayEventRef.current?.({
             type: 'valid_tap',
@@ -2635,12 +2682,30 @@ export const SwampCanvas = memo(function SwampCanvas({
           });
         }
       } else if (result.hit && result.ghostKind) {
+        renderer.spawnManualTapImpact({
+          x,
+          y,
+          scale: result.isCrit ? 1.24 : 1.08,
+          isCrit: result.isCrit,
+          isDoubleStrike: result.isDoubleStrike,
+          isBossHit: false,
+          comboTier: nextComboMult,
+        });
         const tapSoundGhostKey =
           result.ghostId !== undefined ? `g:${result.ghostId}` : `t:${gameState.caughtCount}`;
         if (ghostTapSoundTracker.claim(gameState.runCounter, tapSoundGhostKey)) {
           swampAudio.playGhostTapSound();
         }
-        triggerHapticFeedback({ vibrationEnabled: vibrationEnabledRef.current }, 12);
+        if (nextComboMult > prevComboMult && nextComboMult >= 2) {
+          swampAudio.playComboStepUp(nextComboMult);
+        }
+        if (result.secondaryHits && result.secondaryHits.length > 0) {
+          swampAudio.playSecondaryProc(result.secondaryHits[0].effect);
+        }
+        triggerHapticFeedback(
+          { vibrationEnabled: vibrationEnabledRef.current },
+          result.isCrit ? [14, 16] : 12
+        );
         if (!gameState.isAdminTest) {
           onGameplayEventRef.current?.({
             type: 'valid_tap',
@@ -2749,6 +2814,7 @@ export const SwampCanvas = memo(function SwampCanvas({
             isBoss: true,
             rewardPoints: stats.rewardPoints,
             isAdminTest: gameState.isAdminTest,
+            fractionalGoldCarry: gameState.fractionalGoldCarry,
           });
         }
       }
@@ -2777,12 +2843,19 @@ export const SwampCanvas = memo(function SwampCanvas({
       setPointerPosition(gameState, 0, 0, false);
     };
 
+    const handleVisibilityResetPointers = () => {
+      if (document.visibilityState === 'hidden') {
+        handleResetActivePointers();
+      }
+    };
+
     bgCanvas.addEventListener('pointerdown', handlePointerDown, { passive: false });
     bgCanvas.addEventListener('pointermove', handlePointerMove, { passive: true });
     bgCanvas.addEventListener('pointerleave', handlePointerLeave);
     window.addEventListener('pointerup', handlePointerRelease);
     window.addEventListener('pointercancel', handlePointerRelease);
     window.addEventListener('blur', handleResetActivePointers);
+    document.addEventListener('visibilitychange', handleVisibilityResetPointers);
 
     let rafId = 0;
     let idleTimerId = 0;
@@ -2841,6 +2914,9 @@ export const SwampCanvas = memo(function SwampCanvas({
 
       if (gameState.level !== lastTrackedLevel) {
         lastTrackedLevel = gameState.level;
+        reportedEmergedGhostKeys.clear();
+        reportedCaughtGhostKeys.clear();
+        ghostTapSoundTracker.clear();
         lastTriggeredItemIntroKeyRef.current = '';
         preloadReferenceGhostSprites(gameState.level);
       }
@@ -2997,7 +3073,10 @@ export const SwampCanvas = memo(function SwampCanvas({
         for (let ai = 0; ai < autoAttackResults.length; ai++) {
           const px = autoAttackResults[ai];
           if (!px || !px.hit) continue;
-          const attackLevel = gameState.level;
+          const attackLevel =
+            px.leveledUpTo !== undefined
+              ? gameState.lastCompletedLevelStats?.level ?? Math.max(1, px.leveledUpTo - 1)
+              : gameState.level;
           if (px.bossHit) {
             if (px.bossDefeated) {
               const bossKillKey = `boss:${gameState.level}:${gameState.levelCompletionSeq}`;
@@ -3005,6 +3084,8 @@ export const SwampCanvas = memo(function SwampCanvas({
                 swampAudio.playGhostTapSound();
               }
               swampAudio.playBossDefeat();
+              const stats = gameState.lastCompletedLevelStats;
+              const defeatedLevel = stats?.level ?? gameState.bossDefeatInfo?.level ?? attackLevel;
               if (!gameState.isAdminTest) {
                 onBestScoreChangeRef.current(gameState.bestScore);
                 saveDefeatedBossesForDifficulty(
@@ -3013,8 +3094,26 @@ export const SwampCanvas = memo(function SwampCanvas({
                   undefined,
                   gameState.difficulty
                 );
+                const bossKind: GhostKind =
+                  px.ghostKind ?? (defeatedLevel === 20 ? 'giant' : 'rare');
+                const bossCatchKey = `${gameState.runCounter}:boss:${defeatedLevel}:${gameState.levelCompletionSeq}`;
+                if (!reportedCaughtGhostKeys.has(bossCatchKey)) {
+                  reportedCaughtGhostKeys.add(bossCatchKey);
+                  const nextComboMult = getComboMultiplierForStreak(gameState.streak);
+                  onGameplayEventRef.current?.({
+                    type: 'ghost_caught',
+                    ghostId: px.ghostId ?? -defeatedLevel,
+                    kind: bossKind,
+                    isBoss: true,
+                    level: defeatedLevel,
+                    difficulty: stats?.difficulty ?? gameState.difficulty,
+                    comboMultiplier: nextComboMult,
+                    comboReachedX5ThisCatch: Boolean(px.comboLeveledUp && nextComboMult >= 5),
+                    coinsAwarded: 0,
+                    isAdminTest: false,
+                  });
+                }
               }
-              const stats = gameState.lastCompletedLevelStats;
               if (stats) {
                 onLevelCompletedRef.current?.({
                   completionId: stats.completionId,
@@ -3033,10 +3132,17 @@ export const SwampCanvas = memo(function SwampCanvas({
                 });
               }
             } else {
-              swampAudio.playBossHit(px.bossHp ?? 1, px.bossMaxHp ?? 1);
+              swampAudio.playBossHit(
+                px.bossHp ?? 1,
+                px.bossMaxHp ?? 1,
+                Boolean(px.isCrit)
+              );
             }
           } else if (px.partialHit) {
-            swampAudio.playBossHit(px.ghostHp ?? 1, px.ghostMaxHp ?? 10);
+            swampAudio.playAutoAttackHit(Boolean(px.isCrit));
+            if (px.secondaryHits && px.secondaryHits.length > 0) {
+              swampAudio.playSecondaryProc(px.secondaryHits[0].effect);
+            }
           } else {
             const killKey =
               px.ghostId !== undefined
@@ -3044,6 +3150,12 @@ export const SwampCanvas = memo(function SwampCanvas({
                 : `auto:${gameState.caughtCount}`;
             if (ghostTapSoundTracker.claim(gameState.runCounter, killKey)) {
               swampAudio.playGhostTapSound();
+            }
+            if (px.comboLeveledUp) {
+              swampAudio.playComboStepUp(getComboMultiplierForStreak(gameState.streak));
+            }
+            if (px.secondaryHits && px.secondaryHits.length > 0) {
+              swampAudio.playSecondaryProc(px.secondaryHits[0].effect);
             }
             if (!gameState.isAdminTest) {
               onBestScoreChangeRef.current(gameState.bestScore);
@@ -3176,10 +3288,12 @@ export const SwampCanvas = memo(function SwampCanvas({
       window.removeEventListener('pointerup', handlePointerRelease);
       window.removeEventListener('pointercancel', handlePointerRelease);
       window.removeEventListener('blur', handleResetActivePointers);
+      document.removeEventListener('visibilitychange', handleVisibilityResetPointers);
       activePointerIds.clear();
       reportedEmergedGhostKeys.clear();
       reportedCaughtGhostKeys.clear();
       ghostTapSoundTracker.clear();
+      renderer.dispose();
       delete window.__SWAMP_GET_TARGETS__;
       delete window.__SWAMP_SPAWN_CAST__;
       delete window.__SWAMP_SPAWN_MORPH_STAGES__;

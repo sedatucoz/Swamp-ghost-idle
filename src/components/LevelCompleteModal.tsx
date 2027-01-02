@@ -601,15 +601,15 @@ export function LevelCompleteModal({
             İLERİ
           </SwampButton>
 
-          <div className="grid w-full grid-cols-2 gap-2.5">
+          <div className="grid w-full grid-cols-2 gap-2 sm:gap-2.5">
             <SwampButton
               variant="medium"
               data-testid="level-complete-replay-btn"
               onClick={onReplay}
               className="w-full !min-w-0 !h-[44px]"
-              textClassName="!text-[11px] sm:!text-[12px] tracking-[0.02em] !px-1.5 whitespace-nowrap"
+              textClassName="!text-[9.5px] min-[390px]:!text-[10.5px] sm:!text-[12px] tracking-[0.01em] !px-1 !gap-1 whitespace-nowrap"
             >
-              <RotateCcw className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              <RotateCcw className="h-3 w-3 sm:h-3.5 sm:w-3.5 shrink-0" aria-hidden="true" />
               <span>YENİDEN BAŞLAT</span>
             </SwampButton>
 
@@ -618,9 +618,9 @@ export function LevelCompleteModal({
               data-testid="level-complete-map-btn"
               onClick={onReturnToMap}
               className="w-full !min-w-0 !h-[44px]"
-              textClassName="!text-[11px] sm:!text-[12px] tracking-[0.02em] !px-1.5 whitespace-nowrap"
+              textClassName="!text-[9.5px] min-[390px]:!text-[10.5px] sm:!text-[12px] tracking-[0.01em] !px-1 !gap-1 whitespace-nowrap"
             >
-              <MapIcon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              <MapIcon className="h-3 w-3 sm:h-3.5 sm:w-3.5 shrink-0" aria-hidden="true" />
               <span>HARİTAYA DÖN</span>
             </SwampButton>
           </div>

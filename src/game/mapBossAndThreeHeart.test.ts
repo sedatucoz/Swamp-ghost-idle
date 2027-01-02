@@ -13,6 +13,7 @@ import {
   startGame,
   stepGame,
 } from './engine';
+import { getHeroAttackPower } from './heroAttack';
 import { MAX_GAME_LEVEL, MAX_PLAYABLE_RELEASE_LEVEL } from './levels';
 import {
   LEGACY_DEFEATED_BOSSES_STORAGE_KEY,
@@ -178,6 +179,8 @@ test('Boss rapid tapping NEVER pauses, freezes, knocks back, or slows Boss appro
 
     // Advance slightly so Boss finishes bubbling & starts approaching
     for (let i = 0; i < 30; i++) {
+      stateUntapped.heroAutoAttack.timer = -999;
+      stateTapped.heroAutoAttack.timer = -999;
       stepGame(stateUntapped, 0.05, rngUntapped);
       stepGame(stateTapped, 0.05, rngTapped);
     }
@@ -188,6 +191,7 @@ test('Boss rapid tapping NEVER pauses, freezes, knocks back, or slows Boss appro
 
     const initialHp = bossTapped.boss.hp;
     const startProgress = bossTapped.boss.approachProgress;
+    const baseDmg = getHeroAttackPower(0);
     let validHits = 0;
 
     // Rapidly tap Boss every 0.08s (12.5 taps/sec!) while stepping simulation for 2.0s
@@ -203,6 +207,8 @@ test('Boss rapid tapping NEVER pauses, freezes, knocks back, or slows Boss appro
         }
       }
 
+      stateUntapped.heroAutoAttack.timer = -999;
+      stateTapped.heroAutoAttack.timer = -999;
       stepGame(stateUntapped, 0.08, rngUntapped);
       stepGame(stateTapped, 0.08, rngTapped);
     }
@@ -210,8 +216,8 @@ test('Boss rapid tapping NEVER pauses, freezes, knocks back, or slows Boss appro
     assert.ok(validHits >= 20, `Expected rapid valid Boss hits at level ${level}, got ${validHits}`);
     assert.equal(
       bossTapped.boss.hp,
-      initialHp - validHits,
-      `Level ${level} Boss HP must drop strictly by 1 per valid tap`
+      initialHp - validHits * baseDmg,
+      `Level ${level} Boss HP must drop strictly by base attack power (${baseDmg}) per valid tap`
     );
     assert.ok(
       bossTapped.boss.approachProgress > startProgress + 0.08,
@@ -259,7 +265,7 @@ test('Boss approachSpeedScale is increased and strictly ordered across all 5 dif
   // Confirm normal ghost speeds remain untouched
   assert.equal(DIFFICULTY_PROFILES.very_easy.movementSpeedBase, 0.78);
   assert.equal(DIFFICULTY_PROFILES.normal.movementSpeedBase, 0.9);
-  assert.equal(DIFFICULTY_PROFILES.master.movementSpeedBase, 1.08);
+  assert.equal(DIFFICULTY_PROFILES.master.movementSpeedBase, 1.04);
 });
 
 test('Strict 3-heart life pickup rule: 3/3 silent no-op, 2/3 -> 3/3 restore, 1/3 -> 2/3 restore, never >3', () => {

@@ -20,6 +20,7 @@ import {
   toggleEquipShopItem,
   upgradeOwnedHelper,
 } from './goldEconomy';
+import { getHeroAttackPower } from './heroAttack';
 import {
   getHelperDifficultySupportPercent,
   getHelperEffectiveTapInterval,
@@ -177,9 +178,10 @@ test('Stage 7: Empty taps, non-playing phases, and idle time NEVER advance tap c
   assert.equal(firstHit.helperAutoCaught, undefined);
   assert.equal(state.helperCompanion.validTapCount, 1);
 
-  // Player stops tapping: advancing 25 seconds of idle frames MUST NOT advance counter or catch g2
+  // Player stops tapping: advancing 25 seconds of idle frames MUST NOT advance helper counter or auto-catch g2
   g2.phaseDuration = 40;
   for (let i = 0; i < 250; i++) {
+    state.heroAutoAttack.timer = -999;
     stepGame(state, 0.05, () => 0.5);
   }
   assert.equal(state.helperCompanion.validTapCount, 1);
@@ -209,13 +211,17 @@ test('Stage 7: Helper auto-catch triggers on exact tap threshold across all 5 di
     state.spawnCooldown = 99;
     // Prevent premature level-up during multi-tap test on Usta (13 taps)
     state.levelRequiredXp = 999999;
+    state.levelKillTarget = 999;
 
-    // Spawn a high-reward normal ghost (Wealthy & Scholar) as bystander target to prove helper produces ZERO gold & ZERO EXP!
+    // Spawn a high-reward normal ghost (Wealthy) as bystander target to prove helper produces ZERO gold & ZERO EXP!
     const bystanderWealthy = spawnHoveringGhost(state, 'wealthy', 0.8, 0.74);
 
     let lastResult = null;
+    let totalPlayerKillCoins = 0;
     for (let t = 1; t <= expectedInterval; t++) {
       const playerTarget = spawnHoveringGhost(state, 'normal', 0.22, 0.68);
+      playerTarget.hp = getHeroAttackPower(0);
+      playerTarget.maxHp = getHeroAttackPower(0);
       const streakBefore = state.streak;
       const xpBefore = state.runXp;
       const levelXpBefore = state.levelXp;
@@ -227,8 +233,9 @@ test('Stage 7: Helper auto-catch triggers on exact tap threshold across all 5 di
       const res = tapGhostCenter(state, playerTarget);
       lastResult = res;
       assert.equal(res.hit, true);
+      totalPlayerKillCoins += res.coinsAwarded ?? 0;
 
-      // Player tap always yields its own single normal catch (+1 streak, its own EXP, 0 coins)
+      // Player tap always yields its own single normal catch (+1 streak, its own EXP & guaranteed kill gold; helper adds 0)
       assert.equal(state.streak, streakBefore + 1, `${diff} tap ${t}: streak only from player`);
       assert.equal(
         state.runXp - xpBefore,
@@ -261,7 +268,7 @@ test('Stage 7: Helper auto-catch triggers on exact tap threshold across all 5 di
     assert.equal(lastResult.helperAutoCaught.ghostKind, 'wealthy');
     assert.equal(lastResult.helperAutoCaught.helperId, 'helper_cosmic');
 
-    // Verify clean dying transition + anti-double-processing guards + zero extra rewards
+    // Verify clean dying transition + anti-double-processing guards + zero extra rewards from helper catch
     assert.equal(bystanderWealthy.caught, true);
     assert.equal(bystanderWealthy.caughtByHelper, true);
     assert.equal(bystanderWealthy.lifecycle, 'dying');
@@ -273,15 +280,16 @@ test('Stage 7: Helper auto-catch triggers on exact tap threshold across all 5 di
     assert.equal(state.helperCompanion.autoCatchCount, 1);
     assert.equal(state.streak, expectedInterval, `${diff}: total streak strictly equals player taps`);
     assert.equal(state.caughtCount, expectedInterval, `${diff}: player caughtCount not inflated`);
-    assert.equal(state.runCoins, 0, `${diff}: Wealthy ghost caught by helper produced 0 gold`);
+    assert.equal(state.runCoins, totalPlayerKillCoins, `${diff}: Wealthy ghost caught by helper produced 0 extra gold`);
 
     // Stepping through death burst MUST NOT count helper-caught ghost as escaped or double-award
     for (let i = 0; i < 40; i++) {
+      state.heroAutoAttack.timer = -999;
       stepGame(state, 0.04, () => 0.5);
     }
     assert.equal(state.missedCount, 0);
     assert.equal(state.levelEscapedCount, 0);
-    assert.equal(state.runCoins, 0);
+    assert.equal(state.runCoins, totalPlayerKillCoins);
   }
 });
 
@@ -302,7 +310,7 @@ test('Stage 7: Helper NEVER auto-catches Boss ghosts and resets counter on resta
   assert.equal(bossTap.hit, true);
   assert.equal(bossTap.bossHit, true);
   assert.equal(bossTap.helperAutoCaught, undefined);
-  assert.equal(boss.boss.hp, hpBefore - 1);
+  assert.equal(boss.boss.hp, hpBefore - getHeroAttackPower(0));
   assert.equal(boss.caught, false);
 
   // Reset on restart: accumulate 1 valid tap on Basit Lv1 (15 taps), then restart -> resets to 0
@@ -320,13 +328,15 @@ test('Stage 7: Helper NEVER auto-catches Boss ghosts and resets counter on resta
   assert.equal(state.helperCompanion.validTapCount, 0);
   assert.equal(state.helperCompanion.autoCatchCount, 0);
 
-  // Reset on level advance
+  // Reset on level advance (10-kill level target)
   state.ghosts = [];
   state.spawnPoints = [];
   state.poolSurfaces = [];
   state.spawnCooldown = 99;
-  state.levelXp = state.levelRequiredXp - 1; // Next normal ghost levels up cleanly
+  state.levelCaught = state.levelKillTarget - 1;
   const gLevelUp = spawnHoveringGhost(state, 'normal', 0.4, 0.7);
+  gLevelUp.hp = getHeroAttackPower(0);
+  gLevelUp.maxHp = getHeroAttackPower(0);
   const lvlRes = tapGhostCenter(state, gLevelUp);
   assert.equal(lvlRes.leveledUpTo, 2);
   assert.equal(state.helperCompanion.validTapCount, 0);

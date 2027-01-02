@@ -279,21 +279,20 @@ test('5. Switching difficulty recalculates levelRequiredXp cleanly without doubl
   assert.equal(runState.runXp, 5400);
 });
 
-test('6. Boss levels (10/20/30/40/50) preserve exact HP (50/100/150/200/250) and defeat condition across all 5 difficulties', () => {
+test('6. Boss levels (10/20/30/40/50) preserve Clicker RPG scaled HP and defeat condition across all 5 difficulties', () => {
   const rng = makeDeterministicRng(0.83);
   const bossLevels = [10, 20, 30, 40, 50] as const;
-  const expectedHp = [50, 100, 150, 200, 250];
 
   for (const diff of DIFFICULTY_ORDER) {
-    bossLevels.forEach((lvl, idx) => {
-      const cfg = getBossConfig(lvl);
-      assert.equal(cfg.maxHp, expectedHp[idx]);
+    bossLevels.forEach((lvl) => {
+      const cfg = getBossConfig(lvl, diff);
+      assert.ok(cfg.maxHp >= 150, `L${lvl} (${diff}) Boss HP should use Clicker RPG scale`);
 
       const state = createInitialState(1280, 720, 0, diff);
       startGame(state, rng, lvl, diff, true);
       const bossGhost = state.ghosts.find((g) => g.isBoss);
       assert.ok(bossGhost && bossGhost.boss);
-      assert.equal(bossGhost.boss.maxHp, expectedHp[idx]);
+      assert.equal(bossGhost.boss.maxHp, cfg.maxHp);
 
       // Adding huge EXP on a Boss level NEVER bypasses Boss defeat
       const expRes = adminAddExp(state, 50000);

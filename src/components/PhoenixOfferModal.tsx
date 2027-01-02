@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { CheckCircle2, RefreshCw, ShieldAlert, Star, X } from 'lucide-react';
 import {
   GOOGLE_PLAY_PHOENIX_PACK,
@@ -55,6 +55,18 @@ export function PhoenixOfferModal({
 }: PhoenixOfferModalProps) {
   const [imgFailed, setImgFailed] = useState(false);
 
+  useEffect(() => {
+    if (!open) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !billingBusy) {
+        e.preventDefault();
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [open, billingBusy, onClose]);
+
   if (!open) return null;
 
   const isOwned = phoenixStoreProduct.owned;
@@ -71,6 +83,9 @@ export function PhoenixOfferModal({
       role="dialog"
       aria-modal="true"
       aria-label="Efsanevi Anka Hayaleti Teklifi"
+      onClick={(e) => {
+        if (e.target === e.currentTarget && !billingBusy) onClose();
+      }}
       className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-[#070B12]/80 backdrop-blur-[3px] animate-fadeIn"
     >
       <div className="relative w-full max-w-[350px] mx-auto">

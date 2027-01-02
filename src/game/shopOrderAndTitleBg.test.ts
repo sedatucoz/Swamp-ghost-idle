@@ -27,10 +27,10 @@ test('Shop categories follow the exact requested 4-tab order with Özel Hayaletl
   assert.deepEqual(
     tabMatches.map((m) => ({ id: m[1], label: m[2], shortLabel: m[3] })),
     [
-      { id: 'crystals', label: 'Altın ve Kristal', shortLabel: 'Altın ve Kristal' },
-      { id: 'special_offers', label: 'Özel Hayaletler', shortLabel: 'Özel Hayaletler' },
-      { id: 'magic_items', label: 'Eşyalar ve Sandıklar', shortLabel: 'Eşyalar ve Sandıklar' },
+      { id: 'special_offers', label: 'Özel Hayaletler', shortLabel: 'Hayaletler' },
+      { id: 'magic_items', label: 'Eşyalar ve Sandıklar', shortLabel: 'Eşya & Sandık' },
       { id: 'daily_deals', label: 'Fırsatlar', shortLabel: 'Fırsatlar' },
+      { id: 'crystals', label: 'Altın ve Kristal', shortLabel: 'Altın & Kristal' },
     ]
   );
 });
@@ -72,16 +72,16 @@ test('Player-facing shop and billing UI strings use Kristal instead of Elmas whi
 });
 
 test('Swamp Ghost title screen artwork is present and wired cleanly through TitleHomeScreen without duplicate logo', () => {
-  const assetPath = path.join(ROOT, 'public/assets/title_home_exact_base.jpg');
-  assert.ok(fs.existsSync(assetPath), 'Exact 1:1 Title screen image must exist in public/assets/');
+  const assetPath = path.join(ROOT, 'public/assets/home_new_branded_base.jpg');
+  assert.ok(fs.existsSync(assetPath), 'Branded Title screen image must exist in public/assets/');
   const stat = fs.statSync(assetPath);
   assert.ok(stat.size > 100_000, 'Title screen image must be non-empty high-res artwork');
 
   const titleScreenSource = readProjectFile('src/components/TitleHomeScreen.tsx');
   const gameHudSource = readProjectFile('src/components/GameHud.tsx');
   assert.ok(
-    titleScreenSource.includes("'/assets/title_home_exact_base.jpg'"),
-    'TitleHomeScreen.tsx must reference the exact 1:1 Swamp Ghost home screen template'
+    titleScreenSource.includes("'/assets/home_new_branded_base.jpg'"),
+    'TitleHomeScreen.tsx must reference the branded Swamp Ghost home screen template'
   );
   assert.ok(
     gameHudSource.includes('<TitleHomeScreen'),

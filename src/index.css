@@ -1149,8 +1149,8 @@
 .swamp-theme-btn-gold {
   background: linear-gradient(180deg, #FFE268 0%, #F4B324 46%, #CC770D 100%);
   border: 2.5px solid #592D07;
-  color: #FFFDF2;
-  text-shadow: 0 2px 2px rgba(82, 34, 4, 0.9);
+  color: #241305;
+  text-shadow: 0 1px 0 rgba(255, 248, 210, 0.55);
   box-shadow:
     0 5px 14px rgba(0, 0, 0, 0.55),
     0 0 18px rgba(250, 204, 21, 0.34),

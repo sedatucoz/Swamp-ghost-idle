@@ -162,7 +162,7 @@ test('Stage 7: Shop tab special_offers is renamed cleanly to Özel Hayaletler wi
   );
   assert.ok(
     modalSource.includes(
-      "{ id: 'special_offers', label: 'Özel Hayaletler', shortLabel: 'Özel Hayaletler' }"
+      "{ id: 'special_offers', label: 'Özel Hayaletler', shortLabel: 'Hayaletler' }"
     ),
     'Expected special_offers tab to display Özel Hayaletler'
   );

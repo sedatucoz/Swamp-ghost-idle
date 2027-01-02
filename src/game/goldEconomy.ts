@@ -151,6 +151,89 @@ export const GOLD_WALLET_STORAGE_KEY = 'swamp_ghost_gold_wallet_v1';
 export const MAX_GOLD_HISTORY_ENTRIES = 60;
 export const MAX_CLAIMED_REWARD_KEYS = 400;
 
+const PERMANENT_REWARD_KEY_PREFIXES: readonly string[] = Object.freeze([
+  'boss_first:',
+  'milestone:',
+  'owned_buy:',
+  'chest_grant:',
+  'ach:',
+  'collector_seal_bonus:',
+  'crystal_boss_first:',
+  'phoenix_helper_bonus_gold_once',
+  'dragon_starter_pack_once',
+  'dragon_evo_stage_',
+]);
+
+/**
+ * Identifies permanent one-time reward/ownership keys that must NEVER be evicted
+ * by rolling ephemeral transaction history (preventing infinite first-clear Boss
+ * or milestone re-farming after 400+ level/upgrade transactions).
+ */
+export function isPermanentRewardKey(key: string): boolean {
+  for (let i = 0; i < PERMANENT_REWARD_KEY_PREFIXES.length; i++) {
+    if (key.startsWith(PERMANENT_REWARD_KEY_PREFIXES[i])) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Consistently prepends newest idempotency keys, deduplicates, preserves ALL
+ * permanent one-time keys forever, and caps ONLY ephemeral rolling keys at
+ * `MAX_CLAIMED_REWARD_KEYS` (eliminating head-vs-tail eviction bugs).
+ */
+export function appendClaimedRewardKeys(
+  existingKeys: readonly string[],
+  incomingKeys: readonly (string | null | undefined)[]
+): readonly string[] {
+  const seen = new Set<string>();
+  const permanent: string[] = [];
+  const ephemeral: string[] = [];
+
+  const pushKey = (raw: string | null | undefined) => {
+    if (typeof raw !== 'string') return;
+    const k = raw.trim();
+    if (k.length === 0 || k.length > 96 || seen.has(k)) return;
+    seen.add(k);
+    if (isPermanentRewardKey(k)) {
+      permanent.push(k);
+    } else if (ephemeral.length < MAX_CLAIMED_REWARD_KEYS) {
+      ephemeral.push(k);
+    }
+  };
+
+  for (let i = 0; i < incomingKeys.length; i++) {
+    pushKey(incomingKeys[i]);
+  }
+  for (let i = 0; i < existingKeys.length; i++) {
+    pushKey(existingKeys[i]);
+  }
+
+  return [...ephemeral, ...permanent];
+}
+
+/**
+ * Reconciles gameplay coins earned in a completed level against coins already
+ * banked mid-level (e.g. when the player purchases an upgrade during the level)
+ * so level completion NEVER double-credits already-banked coins.
+ */
+export function computeUnbankedLevelCompletionCoins(
+  levelEarnedCoins: number,
+  alreadyBankedInLevel: number
+): {
+  readonly unbankedCoins: number;
+  readonly bankedConsumed: number;
+} {
+  const safeEarned = Math.max(0, Math.floor(Number.isFinite(levelEarnedCoins) ? levelEarnedCoins : 0));
+  const safeBanked = Math.max(0, Math.floor(Number.isFinite(alreadyBankedInLevel) ? alreadyBankedInLevel : 0));
+  const bankedConsumed = Math.min(safeEarned, safeBanked);
+  return {
+    unbankedCoins: Math.max(0, safeEarned - bankedConsumed),
+    bankedConsumed,
+  };
+}
+
 export type GoldSourceKind =
   | 'normal_ghost'
   | 'boss_reward'
@@ -329,20 +412,20 @@ export const LEVEL_CLEAR_BASE_GOLD_BY_STAR = Object.freeze({
 });
 
 /**
- * Clicker RPG Base Boss defeat gold rewards:
- * - Level 10 first victory = 8 gold (replay 25% = 2 gold)
- * - Level 20 first victory = 15 gold (replay 25% = 3.75 gold)
- * Multiplied by difficulty gold multiplier (Kolay 1.00 / Normal 1.10 / Usta 1.20)
- * and Gold Mastery (+1%/lv) via the fractional gold accumulator.
+ * Clicker RPG Base Boss defeat gold rewards (pre-0.5× kill-gold balance scale):
+ * - Level 10 first victory = 44 base -> 22 effective gold (replay 25% = 5.5 effective)
+ * - Level 20 first victory = 76 base -> 38 effective gold (replay 25% = 9.5 effective)
+ * Multiplied by difficulty gold multiplier (Kolay 1.00 / Normal 1.12 / Usta 1.30)
+ * and Gold Mastery (+5%/lv) via the fractional gold accumulator.
  */
 export const BOSS_FIRST_CLEAR_BASE_GOLD: Readonly<Record<number, number>> = Object.freeze({
-  10: 8,
-  20: 15,
+  10: 44,
+  20: 76,
 });
 
 export const BOSS_REPEAT_CLEAR_BASE_GOLD: Readonly<Record<number, number>> = Object.freeze({
-  10: 2,
-  20: 3.75,
+  10: 11,
+  20: 19,
 });
 
 /**
@@ -944,17 +1027,10 @@ export function normalizeGoldWallet(
     }
   }
 
-  const claimedKeys: string[] = [];
-  const seenKeys = new Set<string>();
-  if (Array.isArray(obj.claimedRewardKeys)) {
-    for (const k of obj.claimedRewardKeys) {
-      if (typeof k === 'string' && k.length > 0 && k.length <= 96 && !seenKeys.has(k)) {
-        seenKeys.add(k);
-        claimedKeys.push(k);
-        if (claimedKeys.length >= MAX_CLAIMED_REWARD_KEYS) break;
-      }
-    }
-  }
+  const rawClaimedInput = Array.isArray(obj.claimedRewardKeys)
+    ? (obj.claimedRewardKeys as unknown[]).filter((k): k is string => typeof k === 'string')
+    : [];
+  const claimedKeys = [...appendClaimedRewardKeys(rawClaimedInput, [])];
 
   const rewardedLevelStars: Record<string, 0 | 1 | 2 | 3> = {};
   if (obj.rewardedLevelStars && typeof obj.rewardedLevelStars === 'object') {
@@ -1333,7 +1409,7 @@ export function creditGoldToWallet(
   };
 
   const nextClaimedKeys = key
-    ? [key, ...wallet.claimedRewardKeys].slice(0, MAX_CLAIMED_REWARD_KEYS)
+    ? appendClaimedRewardKeys(wallet.claimedRewardKeys, [key])
     : wallet.claimedRewardKeys;
 
   return {
@@ -1531,10 +1607,7 @@ export function applyLevelCompletionGold(
   // Mark the overall completionId as processed so re-invoking can never replay anything
   current = {
     ...current,
-    claimedRewardKeys: [completionGuardKey, ...current.claimedRewardKeys].slice(
-      0,
-      MAX_CLAIMED_REWARD_KEYS
-    ),
+    claimedRewardKeys: appendClaimedRewardKeys(current.claimedRewardKeys, [completionGuardKey]),
   };
 
   return {
@@ -1817,10 +1890,9 @@ export function claimDailyLoginReward(
       ownershipScope: 'shared_purchased',
       sourceLabel: `Günlük Giriş Ödülü (Gün ${status.nextStreakDay}/7): ${reward.label}`,
     });
-    const nextClaimedKeys = [idempotencyKey, ...grantRes.wallet.claimedRewardKeys].slice(
-      0,
-      MAX_CLAIMED_REWARD_KEYS
-    );
+    const nextClaimedKeys = appendClaimedRewardKeys(grantRes.wallet.claimedRewardKeys, [
+      idempotencyKey,
+    ]);
     updatedWallet = {
       ...grantRes.wallet,
       claimedRewardKeys: nextClaimedKeys,
@@ -1843,10 +1915,7 @@ export function claimDailyLoginReward(
     updatedWallet = {
       ...wallet,
       history: [entry, ...wallet.history].slice(0, MAX_GOLD_HISTORY_ENTRIES),
-      claimedRewardKeys: [idempotencyKey, ...wallet.claimedRewardKeys].slice(
-        0,
-        MAX_CLAIMED_REWARD_KEYS
-      ),
+      claimedRewardKeys: appendClaimedRewardKeys(wallet.claimedRewardKeys, [idempotencyKey]),
     };
     specialChestAwarded = reward.quantity;
   }
@@ -2025,10 +2094,7 @@ export function purchaseCatalogItem(
         label: `Yetenek Alındı (Ortak): ${item.name} (Stok ${nextCharges})`,
         itemId: item.id,
       };
-      const nextKeys = [
-        ...(reqKey ? [reqKey] : []),
-        ...syncedBase.claimedRewardKeys,
-      ].slice(0, MAX_CLAIMED_REWARD_KEYS);
+      const nextKeys = appendClaimedRewardKeys(syncedBase.claimedRewardKeys, [reqKey]);
 
       const nextWallet: GoldWalletState = syncActiveDifficultySlice(
         {
@@ -2075,10 +2141,7 @@ export function purchaseCatalogItem(
       itemId: item.id,
     };
 
-    const nextKeys = [purchaseKey, ...(reqKey ? [reqKey] : []), ...wallet.claimedRewardKeys].slice(
-      0,
-      MAX_CLAIMED_REWARD_KEYS
-    );
+    const nextKeys = appendClaimedRewardKeys(wallet.claimedRewardKeys, [purchaseKey, reqKey]);
 
     const nextHelperLevels =
       item.category === 'helper'
@@ -2366,7 +2429,7 @@ export function spendGoldFromWallet(
     itemId: params.itemId,
   };
   const nextKeys = key
-    ? [...wallet.claimedRewardKeys, key].slice(-MAX_CLAIMED_REWARD_KEYS)
+    ? appendClaimedRewardKeys(wallet.claimedRewardKeys, [key])
     : wallet.claimedRewardKeys;
   return {
     ok: true,
@@ -2740,10 +2803,9 @@ export function upgradeOwnedHelper(
         [item.id]: nextLevel,
       },
       history: [entry, ...wallet.history].slice(0, MAX_GOLD_HISTORY_ENTRIES),
-      claimedRewardKeys: [upgradeKey, ...wallet.claimedRewardKeys].slice(
-        0,
-        MAX_CLAIMED_REWARD_KEYS
-      ),
+      claimedRewardKeys: appendClaimedRewardKeys(wallet.claimedRewardKeys, [
+        upgradeKey,
+      ]),
     });
 
     if (options?.persist !== false) {
@@ -3094,10 +3156,7 @@ export function grantVerifiedPhoenixHelper(
   if (params.transactionKey && !wallet.claimedRewardKeys.includes(txBonusKey)) {
     newKeys.push(txBonusKey);
   }
-  const nextClaimedKeys = [...newKeys, ...wallet.claimedRewardKeys].slice(
-    0,
-    MAX_CLAIMED_REWARD_KEYS
-  );
+  const nextClaimedKeys = appendClaimedRewardKeys(wallet.claimedRewardKeys, newKeys);
 
   const nextHistory =
     bonusGoldAdded > 0
@@ -3273,10 +3332,7 @@ export function grantVerifiedDragonStarterPack(
   if (params.transactionKey && !wallet.claimedRewardKeys.includes(txClaimKey)) {
     newKeys.push(txClaimKey);
   }
-  const nextClaimedKeys = [...newKeys, ...wallet.claimedRewardKeys].slice(
-    0,
-    MAX_CLAIMED_REWARD_KEYS
-  );
+  const nextClaimedKeys = appendClaimedRewardKeys(wallet.claimedRewardKeys, newKeys);
 
   const nextHistory =
     bonusGoldAdded > 0
@@ -3407,10 +3463,7 @@ export function grantVerifiedDragonEvolution(
 
   const nextBalance = wallet.balance + bonusGoldAdded;
   const nextTotalEarned = wallet.totalEarned + bonusGoldAdded;
-  const nextClaimedKeys = [...newKeys, ...wallet.claimedRewardKeys].slice(
-    0,
-    MAX_CLAIMED_REWARD_KEYS
-  );
+  const nextClaimedKeys = appendClaimedRewardKeys(wallet.claimedRewardKeys, newKeys);
 
   const nextHistory =
     bonusGoldAdded > 0
@@ -3919,7 +3972,7 @@ export function grantRewardCosmeticToWallet(
 
   const ts = options?.timestampMs ?? Date.now();
   const rewardKey = `chest_grant:${item.id}`;
-  const nextKeys = [rewardKey, ...wallet.claimedRewardKeys].slice(0, MAX_CLAIMED_REWARD_KEYS);
+  const nextKeys = appendClaimedRewardKeys(wallet.claimedRewardKeys, [rewardKey]);
 
   const nextEquippedEffectId =
     item.category === 'effect' && !wallet.equippedEffectId

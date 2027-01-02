@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import type { MapZoneId } from '../game/mapProgress';
 import { getBossConfig } from '../game/boss';
+import { computeNormalGhostHp } from '../game/levelContentRegistry';
 import {
   createDefaultDefeatedBossState,
   getCharacterDefinition,
@@ -1394,6 +1395,11 @@ export function AdminTestPanel({
                   {ALL_NORMAL_GHOST_KINDS.map((kind) => {
                     const def = getCharacterDefinition(kind);
                     const baseXp = getGhostBaseXp(kind);
+                    const liveHp = computeNormalGhostHp(
+                      kind,
+                      Math.max(1, hud.level),
+                      selectedDifficulty
+                    );
                     return (
                       <button
                         key={kind}
@@ -1410,7 +1416,7 @@ export function AdminTestPanel({
                             {def.name}
                           </div>
                           <div className="font-mono-num text-[11px] font-bold text-[var(--color-cream)] mt-0.5">
-                            {def.requiredHits} Vuruş · {def.points} Skor · +{baseXp} Puan
+                            {liveHp} HP · {def.points} Skor · +{baseXp} Puan
                           </div>
                           <div className="font-mono-num text-[10px] text-[var(--color-muted)]">
                             Kilit: Lv.{def.unlockLevel} · Mod: {def.defaultMovementMode === 'approach' ? 'Yaklaşan' : 'Çıkan'}
@@ -1486,6 +1492,11 @@ export function AdminTestPanel({
                     const def = getCharacterDefinition(kind);
                     const baseXp = getGhostBaseXp(kind);
                     const dropCfg = DEFEATED_BOSS_REGULAR_DROP_RATES[kind];
+                    const liveHp = computeNormalGhostHp(
+                      kind,
+                      Math.max(1, hud.level),
+                      selectedDifficulty
+                    );
                     return (
                       <button
                         key={kind}
@@ -1502,7 +1513,7 @@ export function AdminTestPanel({
                             {def.name} (Normal)
                           </div>
                           <div className="font-mono-num text-[11px] font-bold text-[var(--color-cream)] mt-0.5">
-                            {cfg.requiredHits} Vuruş · {cfg.basePoints} Skor · +{baseXp} Puan
+                            {liveHp} HP · {cfg.basePoints} Skor · +{baseXp} Puan
                           </div>
                           <div className="font-mono-num text-[10px] text-[var(--color-muted)]">
                             Lv.{cfg.unlockLevel}+ · Altın %{Math.round((dropCfg?.goldBaseChance ?? 0.1) * 100)} · Can %

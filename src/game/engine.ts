@@ -45,6 +45,10 @@ import {
   stepCosmeticEffects,
 } from './cosmeticEffects';
 import {
+  classifyFloatingText,
+  resolveFloatingTextPlacement,
+} from './combatVisualPolish';
+import {
   type EffectId,
   type EquippedAccessoriesMap,
   isEffectId,
@@ -55,6 +59,7 @@ import {
   DEFAULT_DIFFICULTY,
   DIFFICULTY_PROFILES,
   type DifficultyId,
+  getBossAttackProfile,
   getComboMultiplierForStreak,
   getComboProgress,
   getDifficultyMultiplier,
@@ -981,7 +986,7 @@ function buildBossIntroNotice(
   level: number,
   completedLevel?: number | null
 ): LevelIntroNotice {
-  const bossCfg = getBossConfig(level);
+  const bossCfg = getBossConfig(level, state.difficulty);
   const isFinal = level >= getActiveMaxLevel(state.isAdminTest);
   const isLevel10RareBoss = level === 10 && bossCfg.kind === 'rare';
   const isLevel20DevBoss = level === 20 && bossCfg.kind === 'giant';
@@ -1193,7 +1198,7 @@ function spawnNextScheduledGhost(
       }
       if (isMultiTapGhostKind(pending.kind)) {
         const activeMultiTap = state.ghosts.filter(
-          (g) => !g.isBoss && g.lifecycle !== 'dying' && g.maxHp >= 2 && g.maxHp <= 4
+          (g) => !g.isBoss && g.lifecycle !== 'dying' && isMultiTapGhostKind(g.kind, g.encounterCategory)
         ).length;
         const maxMultiTap = getMaxConcurrentMultiTapGhosts(state.difficulty, state.level);
         if (activeMultiTap >= maxMultiTap) {
@@ -2108,6 +2113,17 @@ export function confirmArenaStart(
     : 0;
   state.levelPrepTimer = prepSec;
   triggerGlobalSwampDescent(state.swampMesh);
+  // Queue guaranteed first appearance for gradual-unlock levels (L1–5, L11–15) even when
+  // gameplay begins after StartConfirmModal, without duplicating the Case A intro notice.
+  if (isUnlockIntroLevel(cfg.level)) {
+    const introKind = LEVEL_GUARANTEED_INTRO_KIND[cfg.level];
+    if (
+      isCharacterSpawnEligibleAtLevel(state, introKind, cfg.level) &&
+      !state.guaranteedIntroSpawnedLevels[cfg.level]
+    ) {
+      state.pendingGuaranteedIntro = { level: cfg.level, kind: introKind };
+    }
+  }
   if (prepSec > 0) {
     state.spawnCooldown = 0;
     return true;
@@ -2201,6 +2217,12 @@ export function returnToTitle(state: GameState): void {
   state.specialRareCooldownSpawns = 0;
   state.bossAttackFlash = 0;
   state.ghosts = [];
+  resetHeroAutoAttackState(state);
+  state.abilities = createInitialAbilityRuntimeState();
+  state.scoredGhostIds.clear();
+  state.rewardedGhostIds.clear();
+  state.dropRolledGhostIds.clear();
+  state.collectedDropIds.clear();
   state.hitstopTimer = 0;
   state.shakeTrauma = 0;
   state.comboPulse = 0;
@@ -2445,9 +2467,54 @@ export function adminSetDifficulty(state: GameState, difficulty: DifficultyId): 
   state.difficulty = next;
   state.maxEscapedGhosts = getMaxEscapedGhosts(next);
   const refreshedCfg = getLevelConfig(state.level, next);
+  const bossEncounter = isBossLevel(state.level);
+  const refreshedBossCfg = bossEncounter ? getBossConfig(state.level, next) : null;
   state.levelKillTarget = refreshedCfg.killTarget;
   state.levelRequiredXp = refreshedCfg.requiredXp;
   state.levelRequiredPoints = refreshedCfg.requiredPoints;
+  state.levelTarget = state.levelStartScore + refreshedCfg.requiredPoints;
+  state.levelDuration = refreshedBossCfg
+    ? refreshedBossCfg.timeLimitSeconds
+    : refreshedCfg.timeLimitSeconds;
+  if (state.timeRemaining > state.levelDuration) {
+    state.timeRemaining = state.levelDuration;
+  }
+
+  // Immediately rescale active living Boss and normal/special ghosts so live HP reflects the new difficulty
+  for (let i = 0; i < state.ghosts.length; i++) {
+    const g = state.ghosts[i];
+    if (g.ambient || g.caught || g.lifecycle === 'dying') continue;
+    if (g.isBoss && g.boss) {
+      const bossCfg = getBossConfig(state.level, next);
+      const attackProfile = getBossAttackProfile(next);
+      const prevMax = Math.max(1, g.boss.maxHp);
+      const hpRatio = Math.max(0, Math.min(1, g.boss.hp / prevMax));
+      const newMax = Math.max(1, bossCfg.maxHp);
+      const newHp = g.boss.hp <= 0 ? 0 : Math.max(1, Math.min(newMax, Math.round(newMax * hpRatio)));
+      g.boss.maxHp = newMax;
+      g.boss.hp = newHp;
+      g.boss.attackCooldown = attackProfile.cooldownSec;
+      g.boss.attackWindupDuration = attackProfile.windupSec;
+      g.boss.attackStrikeDuration = attackProfile.strikeSec;
+      g.boss.attackRecoverDuration = attackProfile.recoverSec;
+      g.boss.approachSpeedScale = attackProfile.approachSpeedScale;
+      g.boss.approachDuration = bossCfg.approachDuration;
+      g.maxHp = newMax;
+      g.hp = newHp;
+    } else {
+      const newMax = getRegularGhostMaxHp(
+        g.kind,
+        state.level,
+        g.encounterCategory ?? 'standard',
+        next
+      );
+      const prevMax = Math.max(1, g.maxHp);
+      const hpRatio = Math.max(0, Math.min(1, g.hp / prevMax));
+      g.maxHp = newMax;
+      g.hp = g.hp <= 0 ? 0 : Math.max(1, Math.min(newMax, Math.round(newMax * hpRatio)));
+    }
+  }
+
   syncHelperCompanionConfig(
     state.helperCompanion,
     state.helperCompanion.helperId,
@@ -2727,6 +2794,17 @@ export function reviveFromGameOver(
   state.spawnPoints = [];
   state.poolSurfaces = [];
   state.drops = [];
+  state.scoredGhostIds.clear();
+  state.rewardedGhostIds.clear();
+  state.dropRolledGhostIds.clear();
+  state.collectedDropIds.clear();
+  resetHeroAutoAttackState(state);
+  state.selectedTargetGhostId = null;
+  state.secondaryAttackFx = [];
+  state.helperCompanion.activeAttackFx = [];
+  state.abilities.nettedGhostId = null;
+  state.abilities.netRemaining = 0;
+  state.abilities.netTargetingActive = false;
   state.spawnCooldown = 0.65;
   state.hitstopTimer = 0;
   state.shakeTrauma = 0;
@@ -2787,7 +2865,25 @@ function advanceToNextLevel(state: GameState, carryXp = 0): number {
   state.levelCaught = 0;
   state.levelKillTarget = nextCfg.killTarget;
   state.selectedTargetGhostId = null;
+  state.heroAutoAttack.bolts = [];
+  state.heroAutoAttack.targetGhostId = null;
+  state.heroAutoAttack.timer = 0;
   state.secondaryAttackFx = [];
+  // Prune per-ghost/drop idempotency sets to active entities only so Sets never grow unbounded across 1000 levels
+  const liveGhostIds = new Set(state.ghosts.map((g) => g.id));
+  for (const id of state.scoredGhostIds) {
+    if (!liveGhostIds.has(id)) state.scoredGhostIds.delete(id);
+  }
+  for (const id of state.rewardedGhostIds) {
+    if (!liveGhostIds.has(id)) state.rewardedGhostIds.delete(id);
+  }
+  for (const id of state.dropRolledGhostIds) {
+    if (!liveGhostIds.has(id)) state.dropRolledGhostIds.delete(id);
+  }
+  const liveDropIds = new Set(state.drops.map((d) => d.id));
+  for (const id of state.collectedDropIds) {
+    if (!liveDropIds.has(id)) state.collectedDropIds.delete(id);
+  }
   state.levelXp = remainingCarry;
   state.levelRequiredXp = nextCfg.requiredXp;
   state.levelScore = 0;
@@ -2856,6 +2952,10 @@ function advanceToNextLevel(state: GameState, carryXp = 0): number {
     const g = state.ghosts[i];
     if (g.lifecycle === 'dying') continue;
     g.noMissPenalty = true;
+    g.lanternAllowEmerge = false;
+    g.helperFreezeTimer = 0;
+    g.helperSlowTimer = 0;
+    g.helperStunTimer = 0;
     if (g.lifecycle === 'bubbling') {
       g.emergeProgress = 0;
       g.lifecycle = 'sinking';
@@ -2889,11 +2989,20 @@ export function enterLevelCompleteRetreat(
   state.levelTransitionInfo = null;
   state.itemIntroSurgeActive = false;
   state.activeItemDemo = null;
+  state.selectedTargetGhostId = null;
+  state.heroAutoAttack.bolts = [];
+  state.heroAutoAttack.targetGhostId = null;
+  state.heroAutoAttack.timer = 0;
+  state.secondaryAttackFx = [];
+  state.abilities = createInitialAbilityRuntimeState();
+  state.helperCompanion.autoAttackTimerSec = 0;
+  state.helperCompanion.activeAttackFx = [];
 
   for (let i = 0; i < state.ghosts.length; i++) {
     const g = state.ghosts[i];
     if (g.lifecycle === 'dying') continue;
     g.noMissPenalty = true;
+    g.lanternAllowEmerge = false;
     g.helperFreezeTimer = 0;
     g.helperSlowTimer = 0;
     g.helperStunTimer = 0;
@@ -3061,40 +3170,43 @@ function emitFloatingText(
   y: number,
   text: string,
   color: string,
-  options?: { isCrit?: boolean; isDoubleStrike?: boolean; scale?: number }
-): void {
-  const ft = state.floatingTexts[state.floatingTextCursor];
-  state.floatingTextCursor = (state.floatingTextCursor + 1) % state.floatingTexts.length;
-  const safeMarginX = Math.min(68, state.width * 0.22);
-  const minHudSafeY = state.height > state.width || state.width < 640 ? 136 : 116;
-  const clampedX = Math.max(safeMarginX, Math.min(state.width - safeMarginX, x));
-  let clampedY = Math.max(minHudSafeY, Math.min(state.height - 36, y));
-
-  // Gently stagger simultaneous nearby floating popups vertically so they never collide/overlap
-  for (let pass = 0; pass < 3; pass++) {
-    let collided = false;
-    for (let i = 0; i < state.floatingTexts.length; i++) {
-      const other = state.floatingTexts[i];
-      if (!other.active || other === ft || other.life > 0.36) continue;
-      if (Math.abs(other.x - clampedX) < 76 && Math.abs(other.y - clampedY) < 26) {
-        clampedY = Math.min(state.height - 36, Math.max(minHudSafeY, other.y + 28));
-        collided = true;
-      }
-    }
-    if (!collided) break;
+  options?: {
+    isCrit?: boolean;
+    isDoubleStrike?: boolean;
+    scale?: number;
+    category?: FloatingText['category'];
   }
+): void {
+  const slotIndex = state.floatingTextCursor;
+  const ft = state.floatingTexts[slotIndex];
+  state.floatingTextCursor = (state.floatingTextCursor + 1) % state.floatingTexts.length;
+  const minHudSafeY = state.height > state.width || state.width < 640 ? 136 : 116;
+
+  // Fan simultaneous rapid hits horizontally & vertically so damage numbers stay crisp and readable
+  const placed = resolveFloatingTextPlacement({
+    desiredX: x,
+    desiredY: y,
+    width: state.width,
+    height: state.height,
+    minHudSafeY,
+    existing: state.floatingTexts,
+    slotIndex,
+  });
 
   const highlighted = Boolean(options?.isCrit || options?.isDoubleStrike);
   ft.active = true;
-  ft.x = clampedX;
-  ft.y = clampedY;
-  ft.vy = options?.isCrit && options?.isDoubleStrike ? -76 : highlighted ? -68 : -56;
+  ft.x = placed.x;
+  ft.y = placed.y;
+  ft.vx = placed.vx;
+  ft.vy = options?.isCrit && options?.isDoubleStrike ? -76 : highlighted ? -68 : -54;
   ft.text = text;
   ft.life = 0;
-  ft.maxLife = options?.isCrit && options?.isDoubleStrike ? 1.0 : highlighted ? 0.92 : 0.76;
+  ft.maxLife = options?.isCrit && options?.isDoubleStrike ? 1.0 : highlighted ? 0.92 : 0.78;
   ft.color = color;
   ft.isCrit = Boolean(options?.isCrit);
   ft.isDoubleStrike = Boolean(options?.isDoubleStrike);
+  ft.category =
+    options?.category ?? classifyFloatingText(text, options?.isCrit, options?.isDoubleStrike);
   ft.scale =
     options?.scale ??
     (options?.isCrit && options?.isDoubleStrike
@@ -3298,14 +3410,19 @@ export function spawnBossForLevel(
   state: GameState,
   rng: () => number = Math.random
 ): GhostEntity {
+  const existingBoss = state.ghosts.find((g) => g.isBoss && g.boss);
+  if (existingBoss) {
+    return existingBoss;
+  }
   const bossLevel = isBossLevel(state.level) ? state.level : Math.max(10, state.level);
-  const cfg = getBossConfig(bossLevel, state.difficulty);
+  const cfg = getBossConfig(bossLevel, state.difficulty, state.heroAttackPower);
   const { boss, initialProjection } = createBossMotionState(
     bossLevel,
     state.width,
     state.height,
     rng,
-    state.difficulty
+    state.difficulty,
+    state.heroAttackPower
   );
 
   const spawnId = state.nextSpawnId++;
@@ -3542,7 +3659,7 @@ export function spawnRandomGhost(
   // Difficulty-aware cap: limit simultaneous multi-tap (2, 3, or 4 hit) ghosts on screen
   // (Bebek <= 1, Çocuk <= 2, Ergen <= 3; Yetişkin & Usta preserve existing spawn balance untouched)
   const activeMultiTapGhosts = state.ghosts.filter(
-    (g) => !g.isBoss && g.lifecycle !== 'dying' && g.maxHp >= 2 && g.maxHp <= 4
+    (g) => !g.isBoss && g.lifecycle !== 'dying' && isMultiTapGhostKind(g.kind, g.encounterCategory)
   ).length;
   const maxConcurrentMultiTap = getMaxConcurrentMultiTapGhosts(state.difficulty, state.level);
   const multiTapCapped = !ambient && !forcedKind && activeMultiTapGhosts >= maxConcurrentMultiTap;
@@ -3788,7 +3905,13 @@ export function spawnRandomGhost(
   // (Level 1 Normal Ghost = 10 HP, progressive species & level scaling; separate from Boss HP = 40 + tier*10).
   const resolvedMaxHp = ambient
     ? 1
-    : getRegularGhostMaxHp(kind, state.level, encounterCategory, state.difficulty);
+    : getRegularGhostMaxHp(
+        kind,
+        state.level,
+        encounterCategory,
+        state.difficulty,
+        state.heroAttackPower
+      );
   const resolvedBasePoints =
     encounterCategory === 'rare_special'
       ? SPECIAL_RARE_BASE_POINTS
@@ -4217,7 +4340,18 @@ function handleBossTap(
   source: 'player' | 'hero_auto' | 'phoenix_helper' = 'player'
 ): TapResult {
   const boss = ghost.boss!;
-  if (ghost.caught || ghost.lifecycle === 'dying' || boss.hp <= 0) {
+  if (
+    ghost.caught ||
+    ghost.lifecycle === 'dying' ||
+    boss.hp <= 0 ||
+    ghost.hp <= 0 ||
+    state.scoredGhostIds.has(ghost.id) ||
+    state.bossDefeatTimer > 0 ||
+    state.levelTransitionTimer > 0 ||
+    state.levelCompleteRetreatTimer > 0 ||
+    state.awaitingLevelCompleteModal ||
+    (source !== 'player' && state.abilities.lanternRemaining > 0)
+  ) {
     return {
       hit: false,
       basePoints: 0,
@@ -4286,7 +4420,14 @@ function handleBossTap(
     {
       isCrit,
       isDoubleStrike,
-      scale: isCrit && isDoubleStrike ? 1.32 : isCrit ? 1.2 : isDoubleStrike ? 1.12 : 0.92,
+      scale: isCrit && isDoubleStrike ? 1.32 : isCrit ? 1.2 : isDoubleStrike ? 1.12 : 0.96,
+      category: isCrit
+        ? 'crit'
+        : isDoubleStrike
+        ? 'double_strike'
+        : source === 'hero_auto'
+        ? 'auto'
+        : 'boss_hit',
     }
   );
 
@@ -4337,7 +4478,7 @@ function handleBossTap(
       : 0.14);
   // Visual hit feedback ONLY — tapping a Boss MUST NEVER pause, freeze, knock back,
   // or slow its continuous approachProgress toward the player (Levels 10, 20, 30, 40, 50).
-  ghost.hitFlash = 0.14;
+  ghost.hitFlash = isCrit ? 0.19 : 0.14;
 
   const surface = state.poolSurfaces.find((ps) => ps.spawnId === spawn.id);
   if (surface) {
@@ -4492,6 +4633,11 @@ function handleBossTap(
   if (state.selectedTargetGhostId === ghost.id) {
     state.selectedTargetGhostId = null;
   }
+  // Immediately purge any in-flight Hero auto-attack bolts or transient secondary FX on Boss defeat
+  state.heroAutoAttack.bolts = [];
+  state.heroAutoAttack.targetGhostId = null;
+  state.secondaryAttackFx = [];
+  state.abilities.netTargetingActive = false;
   ghost.deathStartEmerge = Math.max(0.48, Math.min(1.15, ghost.emergeProgress));
   ghost.lifecycle = 'dying';
   ghost.phaseTime = 0;
@@ -4652,6 +4798,7 @@ function processHelperValidTap(
     state.phase !== 'playing' ||
     state.levelTransitionTimer > 0 ||
     state.levelCompleteRetreatTimer > 0 ||
+    state.awaitingLevelCompleteModal ||
     state.bossDefeatTimer > 0 ||
     !state.helperCompanion.helperId ||
     !state.helperCompanion.enabled
@@ -4672,6 +4819,11 @@ function processHelperValidTap(
           !g.ambient &&
           !g.caught &&
           g.lifecycle !== 'dying' &&
+          g.hp > 0 &&
+          !(g.isBoss && g.boss && g.boss.hp <= 0) &&
+          !(state.abilities.lanternRemaining > 0 && Boolean(g.isBoss && g.boss)) &&
+          !(g.kind === 'prankster' && g.prankStage !== 'real') &&
+          !(g.kind === 'fiery' && (g.fieryDodgeTimer ?? 0) > 0) &&
           !state.scoredGhostIds.has(g.id) &&
           isGhostTappable(g)
       )
@@ -4742,6 +4894,7 @@ function processHelperValidTap(
       g.ambient ||
       g.caught ||
       g.lifecycle === 'dying' ||
+      g.hp <= 0 ||
       state.scoredGhostIds.has(g.id) ||
       !isGhostTappable(g)
     ) {
@@ -4880,7 +5033,7 @@ function finalizeRegularGhostKill(
   impactX: number,
   rng: () => number
 ): RegularGhostKillOutcome | null {
-  if (state.scoredGhostIds.has(ghost.id)) {
+  if (ghost.caught || ghost.lifecycle === 'dying' || state.scoredGhostIds.has(ghost.id)) {
     return null;
   }
   state.scoredGhostIds.add(ghost.id);
@@ -5156,14 +5309,17 @@ function applyNonRecursiveSecondaryEffects(
         g.caught ||
         g.lifecycle === 'dying' ||
         g.hp <= 0 ||
+        (g.isBoss && g.boss && g.boss.hp <= 0) ||
+        (state.abilities.lanternRemaining > 0 && Boolean(g.isBoss && g.boss)) ||
         state.scoredGhostIds.has(g.id) ||
         !isGhostTappable(g)
       ) {
         continue;
       }
       if (
-        g.kind === 'prankster' &&
-        (g.prankStage === 'first_rise' || g.prankStage === 'first_tease')
+        (g.kind === 'prankster' &&
+          (g.prankStage === 'first_rise' || g.prankStage === 'first_tease')) ||
+        (g.kind === 'fiery' && (g.fieryDodgeTimer ?? 0) > 0)
       ) {
         continue;
       }
@@ -5186,11 +5342,17 @@ function applyNonRecursiveSecondaryEffects(
     if (
       damage <= 0 ||
       leveledUpTo !== undefined ||
+      bossDefeated ||
       state.levelTransitionTimer > 0 ||
+      state.levelCompleteRetreatTimer > 0 ||
+      state.awaitingLevelCompleteModal ||
       state.bossDefeatTimer > 0 ||
       target.ghost.caught ||
       target.ghost.lifecycle === 'dying' ||
       target.ghost.hp <= 0 ||
+      (target.ghost.isBoss &&
+        target.ghost.boss &&
+        (target.ghost.boss.hp <= 0 || state.abilities.lanternRemaining > 0)) ||
       state.scoredGhostIds.has(target.ghost.id)
     ) {
       return false;
@@ -5206,6 +5368,9 @@ function applyNonRecursiveSecondaryEffects(
       age: 0,
       duration: kind === 'area' ? 0.22 : 0.26,
     });
+    if (state.secondaryAttackFx.length > 24) {
+      state.secondaryAttackFx.splice(0, state.secondaryAttackFx.length - 24);
+    }
 
     if (target.ghost.isBoss && target.ghost.boss) {
       const bRes = handleBossTap(
@@ -5330,7 +5495,15 @@ function applyNonRecursiveSecondaryEffects(
   }
 
   // 2. Zincirleme Saldırı: 50% primary damage to max 1 other living ghost (no re-chain)
-  if (needsChain && leveledUpTo === undefined) {
+  if (
+    needsChain &&
+    leveledUpTo === undefined &&
+    !bossDefeated &&
+    state.bossDefeatTimer <= 0 &&
+    state.levelTransitionTimer <= 0 &&
+    state.levelCompleteRetreatTimer <= 0 &&
+    !state.awaitingLevelCompleteModal
+  ) {
     const livingOthers = collectLivingOthers();
     if (livingOthers.length > 0) {
       const picked =
@@ -5342,11 +5515,28 @@ function applyNonRecursiveSecondaryEffects(
   }
 
   // 3. Alan Hasarı: Splash % primary damage to up to 2 nearest living other ghosts
-  if (needsArea && leveledUpTo === undefined) {
+  if (
+    needsArea &&
+    leveledUpTo === undefined &&
+    !bossDefeated &&
+    state.bossDefeatTimer <= 0 &&
+    state.levelTransitionTimer <= 0 &&
+    state.levelCompleteRetreatTimer <= 0 &&
+    !state.awaitingLevelCompleteModal
+  ) {
     const livingOthers = collectLivingOthers();
     const splashTargets = livingOthers.slice(0, 2);
     for (let i = 0; i < splashTargets.length; i++) {
-      if (leveledUpTo !== undefined) break;
+      if (
+        leveledUpTo !== undefined ||
+        bossDefeated ||
+        state.bossDefeatTimer > 0 ||
+        state.levelTransitionTimer > 0 ||
+        state.levelCompleteRetreatTimer > 0 ||
+        state.awaitingLevelCompleteModal
+      ) {
+        break;
+      }
       applyOneSecondaryHit(splashTargets[i], resolution.areaDamage, 'area');
     }
   }
@@ -5572,7 +5762,15 @@ export function handlePointerTap(
 
   for (let i = 0; i < candidates.length; i++) {
     const { ghost, spawn, bounds } = candidates[i];
-    if (ghost.caught || ghost.lifecycle === 'dying') continue;
+    if (
+      ghost.caught ||
+      ghost.lifecycle === 'dying' ||
+      ghost.hp <= 0 ||
+      (ghost.isBoss && ghost.boss && ghost.boss.hp <= 0) ||
+      state.scoredGhostIds.has(ghost.id)
+    ) {
+      continue;
+    }
 
     if (
       !isAutomatedAttack &&
@@ -5668,7 +5866,7 @@ export function handlePointerTap(
         if (isPhoenixAuto) {
           bossResult.phoenixAutoAttack = true;
         } else if (!isHeroAuto && bossResult.hit && !bossResult.bossDefeated) {
-          const helperAutoCaught = processHelperValidTap(state, ghost.id);
+          const helperAutoCaught = processHelperValidTap(state, ghost.id, rng);
           if (helperAutoCaught) {
             bossResult.helperAutoCaught = helperAutoCaught;
             if (helperAutoCaught.bossDefeated) {
@@ -5710,7 +5908,9 @@ export function handlePointerTap(
           'HİHİ!',
           PALETTE.cream
         );
-        const helperAutoCaught = processHelperValidTap(state, ghost.id);
+        const helperAutoCaught = isAutomatedAttack
+          ? undefined
+          : processHelperValidTap(state, ghost.id, rng);
         return {
           hit: true,
           prankFakeout: true,
@@ -5789,13 +5989,20 @@ export function handlePointerTap(
         : '#67E8F9';
       emitFloatingText(
         state,
-        (isAutomatedAttack ? bounds.cx : x) + (isHeroAuto ? -12 : 12),
+        (isAutomatedAttack ? bounds.cx : x) + (isHeroAuto ? -14 : 14),
         Math.max(76, (isAutomatedAttack ? bounds.hitCy : y) - 18),
         dmgLabel,
         dmgColor,
         {
           isCrit: isCritHit,
-          scale: isCritHit ? 1.18 : 0.9,
+          scale: isCritHit ? 1.2 : isHeroAuto ? 0.84 : 0.94,
+          category: isCritHit
+            ? 'crit'
+            : isHeroAuto
+            ? 'auto'
+            : getComboMultiplierForStreak(state.streak) >= 2
+            ? 'combo'
+            : 'normal',
         }
       );
 
@@ -5804,7 +6011,7 @@ export function handlePointerTap(
       if (ghost.hp > 0) {
         const pushDir = x < bounds.cx ? 1 : -1;
         const isScary = ghost.kind === 'scary' && !ghost.scaryCounterUsed;
-        const isFiery = ghost.kind === 'fiery' && !ghost.fieryDodgedOnce;
+        const isFiery = !isAutomatedAttack && ghost.kind === 'fiery' && !ghost.fieryDodgedOnce;
         const isGiant = ghost.kind === 'giant';
         ghost.hitFlash = isCritHit ? 0.18 : 0.13;
         ghost.hitRecoilTimer = isGiant ? 0.24 : isScary ? 0.24 : 0.18;
@@ -5915,7 +6122,7 @@ export function handlePointerTap(
         let leveledUpTo = sec.leveledUpTo;
         const helperAutoCaught =
           !isAutomatedAttack && leveledUpTo === undefined
-            ? processHelperValidTap(state, ghost.id)
+            ? processHelperValidTap(state, ghost.id, rng)
             : undefined;
         if (leveledUpTo === undefined && helperAutoCaught?.leveledUpTo !== undefined) {
           leveledUpTo = helperAutoCaught.leveledUpTo;
@@ -5968,7 +6175,7 @@ export function handlePointerTap(
 
       const helperAutoCaught =
         !isAutomatedAttack && leveledUpTo === undefined
-          ? processHelperValidTap(state, ghost.id)
+          ? processHelperValidTap(state, ghost.id, rng)
           : undefined;
       if (leveledUpTo === undefined && helperAutoCaught?.leveledUpTo !== undefined) {
         leveledUpTo = helperAutoCaught.leveledUpTo;
@@ -6121,6 +6328,10 @@ export function finishRound(state: GameState, reason: GameOverReason = 'time'): 
   state.spawnPoints = [];
   state.poolSurfaces = [];
   state.drops = [];
+  state.selectedTargetGhostId = null;
+  state.heroAutoAttack.bolts = [];
+  state.heroAutoAttack.targetGhostId = null;
+  state.secondaryAttackFx = [];
 
   state.summary = summary;
   state.phase = 'gameover';
@@ -6633,7 +6844,7 @@ function updatePoolsAndAmbientBubbles(
     r.radiusY = r.shape === 'pop' ? r.radiusX : r.radiusX * 0.33;
   }
 
-  // 4) Floating score texts
+  // 4) Floating score & damage texts (smooth upward float + gentle horizontal fan-out damping)
   for (let i = 0; i < state.floatingTexts.length; i++) {
     const ft = state.floatingTexts[i];
     if (!ft.active) continue;
@@ -6641,6 +6852,10 @@ function updatePoolsAndAmbientBubbles(
     if (ft.life >= ft.maxLife) {
       ft.active = false;
       continue;
+    }
+    if (ft.vx) {
+      ft.x += ft.vx * dt;
+      ft.vx *= Math.pow(0.12, dt);
     }
     ft.y += ft.vy * dt;
     ft.vy *= Math.pow(0.25, dt);
@@ -6873,7 +7088,7 @@ export function stepGame(
     state.phase === 'playing' && Boolean(state.awaitingLevelCompleteModal);
   const inLevelCompleteRetreat =
     state.phase === 'playing' && state.levelCompleteRetreatTimer > 0;
-  const inLevelTransition =
+  let inLevelTransition =
     state.phase === 'playing' &&
     (state.levelTransitionTimer > 0 || inLevelCompleteRetreat || awaitingModalHold);
   let inBossDefeat = state.phase === 'playing' && state.bossDefeatTimer > 0;
@@ -6904,6 +7119,7 @@ export function stepGame(
           return events;
         }
         events.leveledUpTo = advanceToNextLevel(state, state.levelXp);
+        inLevelTransition = true;
       }
     } else if (inLevelTransition) {
       state.levelTransitionTimer = Math.max(0, state.levelTransitionTimer - dt);
@@ -7102,18 +7318,21 @@ export function stepGame(
       !ghost.caught &&
       ghost.lifecycle !== 'dying';
     const isHelperFrozen =
+      !ghost.isBoss &&
       !ghost.ambient &&
       !ghost.caught &&
       ghost.lifecycle !== 'dying' &&
       !inLevelCompleteRetreat &&
       (ghost.helperFreezeTimer ?? 0) > 0;
     const isHelperStunned =
+      !ghost.isBoss &&
       !ghost.ambient &&
       !ghost.caught &&
       ghost.lifecycle !== 'dying' &&
       !inLevelCompleteRetreat &&
       (ghost.helperStunTimer ?? 0) > 0;
     const isHelperSlowed =
+      !ghost.isBoss &&
       !ghost.ambient &&
       !ghost.caught &&
       ghost.lifecycle !== 'dying' &&
@@ -7824,7 +8043,12 @@ export function stepGame(
     !stillInPrep &&
     !inLevelTransition &&
     !inLevelCompleteRetreat &&
+    !awaitingModalHold &&
     !inBossDefeat &&
+    state.levelTransitionTimer <= 0 &&
+    state.levelCompleteRetreatTimer <= 0 &&
+    !state.awaitingLevelCompleteModal &&
+    state.bossDefeatTimer <= 0 &&
     state.lives > 0 &&
     stepTimedHelperCooldown(state.helperCompanion, dt)
   ) {
@@ -7843,8 +8067,11 @@ export function stepGame(
       .filter(
         (g) =>
           isGhostTappable(g) &&
+          !g.ambient &&
           !g.caught &&
           g.lifecycle !== 'dying' &&
+          g.hp > 0 &&
+          !(g.isBoss && g.boss && g.boss.hp <= 0) &&
           !state.scoredGhostIds.has(g.id) &&
           !(state.abilities.lanternRemaining > 0 && Boolean(g.isBoss && g.boss)) &&
           !(g.kind === 'prankster' && g.prankStage !== 'real') &&
@@ -8070,6 +8297,8 @@ export function stepGame(
           effectKind === 'single_attack' &&
           stageSpec &&
           state.levelTransitionTimer <= 0 &&
+          state.levelCompleteRetreatTimer <= 0 &&
+          !state.awaitingLevelCompleteModal &&
           state.bossDefeatTimer <= 0
         ) {
           const basicPrimaryHits = Math.max(1, stageSpec.primaryHits);
@@ -8094,7 +8323,7 @@ export function stepGame(
 
           // Extra hits on surviving tough primary (e.g. Dedektif weak-point, Mum/Kabak burn, Korsan blade)
           for (let h = 1; h < basicPrimaryHits; h++) {
-            if (state.levelTransitionTimer > 0 || state.bossDefeatTimer > 0) break;
+            if (state.levelTransitionTimer > 0 || state.levelCompleteRetreatTimer > 0 || state.awaitingLevelCompleteModal || state.bossDefeatTimer > 0) break;
             if (
               primary.ghost.caught ||
               primary.ghost.lifecycle === 'dying' ||
@@ -8129,7 +8358,7 @@ export function stepGame(
             ) {
               continue;
             }
-            if (state.levelTransitionTimer > 0 || state.bossDefeatTimer > 0) break;
+            if (state.levelTransitionTimer > 0 || state.levelCompleteRetreatTimer > 0 || state.awaitingLevelCompleteModal || state.bossDefeatTimer > 0) break;
             hitTargetIds.add(extra.ghost.id);
             const multiRes = handlePointerTap(
               state,
@@ -8156,11 +8385,24 @@ export function stepGame(
             }
           }
 
-          // Apply spore/slime slow effect on surviving hit/nearby ghosts when stage supports it
-          if (basicSlowSec > 0) {
+          // Apply spore/slime slow effect on surviving hit/nearby normal ghosts when stage supports it
+          if (
+            basicSlowSec > 0 &&
+            state.levelTransitionTimer <= 0 &&
+            state.levelCompleteRetreatTimer <= 0 &&
+            !state.awaitingLevelCompleteModal &&
+            state.bossDefeatTimer <= 0
+          ) {
             const slowRadius = stageSpec.fieldRadiusPx ?? 160;
             for (const candidate of helperTargets) {
-              if (candidate.ghost.caught || candidate.ghost.lifecycle === 'dying') continue;
+              if (
+                candidate.ghost.isBoss ||
+                candidate.ghost.caught ||
+                candidate.ghost.lifecycle === 'dying' ||
+                candidate.ghost.hp <= 0
+              ) {
+                continue;
+              }
               const dist = Math.hypot(
                 candidate.bounds.cx - firstResult.x,
                 candidate.bounds.hitCy - firstResult.y
@@ -8179,11 +8421,13 @@ export function stepGame(
         if (
           effectKind === 'spark_chain' &&
           state.levelTransitionTimer <= 0 &&
+          state.levelCompleteRetreatTimer <= 0 &&
+          !state.awaitingLevelCompleteModal &&
           state.bossDefeatTimer <= 0
         ) {
           const sparkPrimaryHits = stageSpec?.primaryHits ?? catalogSpec?.hitsPerTarget ?? 1;
           for (let h = 1; h < sparkPrimaryHits; h++) {
-            if (state.levelTransitionTimer > 0 || state.bossDefeatTimer > 0) break;
+            if (state.levelTransitionTimer > 0 || state.levelCompleteRetreatTimer > 0 || state.awaitingLevelCompleteModal || state.bossDefeatTimer > 0) break;
             if (
               primary.ghost.caught ||
               primary.ghost.lifecycle === 'dying' ||
@@ -8210,7 +8454,7 @@ export function stepGame(
           let prevY = firstResult.y;
 
           while (hitTargetIds.size < maxTargets) {
-            if (state.levelTransitionTimer > 0 || state.bossDefeatTimer > 0) break;
+            if (state.levelTransitionTimer > 0 || state.levelCompleteRetreatTimer > 0 || state.awaitingLevelCompleteModal || state.bossDefeatTimer > 0) break;
             let nearest: (typeof helperTargets)[number] | null = null;
             let nearestDist = Infinity;
             for (const candidate of helperTargets) {
@@ -8263,11 +8507,13 @@ export function stepGame(
         if (
           effectKind === 'auto_tap_support' &&
           state.levelTransitionTimer <= 0 &&
+          state.levelCompleteRetreatTimer <= 0 &&
+          !state.awaitingLevelCompleteModal &&
           state.bossDefeatTimer <= 0
         ) {
           const mechPrimaryHits = stageSpec?.primaryHits ?? 1;
           for (let h = 1; h < mechPrimaryHits; h++) {
-            if (state.levelTransitionTimer > 0 || state.bossDefeatTimer > 0) break;
+            if (state.levelTransitionTimer > 0 || state.levelCompleteRetreatTimer > 0 || state.awaitingLevelCompleteModal || state.bossDefeatTimer > 0) break;
             if (
               primary.ghost.caught ||
               primary.ghost.lifecycle === 'dying' ||
@@ -8300,7 +8546,7 @@ export function stepGame(
             ) {
               continue;
             }
-            if (state.levelTransitionTimer > 0 || state.bossDefeatTimer > 0) break;
+            if (state.levelTransitionTimer > 0 || state.levelCompleteRetreatTimer > 0 || state.awaitingLevelCompleteModal || state.bossDefeatTimer > 0) break;
             hitTargetIds.add(candidate.ghost.id);
             const droneRes = handlePointerTap(
               state,
@@ -8330,8 +8576,13 @@ export function stepGame(
 
           if (
             !droneStruckAny &&
+            state.levelTransitionTimer <= 0 &&
+            state.levelCompleteRetreatTimer <= 0 &&
+            !state.awaitingLevelCompleteModal &&
+            state.bossDefeatTimer <= 0 &&
             !primary.ghost.caught &&
             primary.ghost.lifecycle !== 'dying' &&
+            primary.ghost.hp > 0 &&
             !state.scoredGhostIds.has(primary.ghost.id)
           ) {
             const droneFollowUp = handlePointerTap(
@@ -8360,8 +8611,14 @@ export function stepGame(
           }
         }
 
-        // 3. Buzul Hayalet (freeze_burst): 5-stage ice wave/storm freezes & slows targets + scales hits
-        if (effectKind === 'freeze_burst') {
+        // 3. Buzul Hayalet (freeze_burst): 5-stage ice wave/storm freezes & slows normal targets + scales hits
+        if (
+          effectKind === 'freeze_burst' &&
+          state.levelTransitionTimer <= 0 &&
+          state.levelCompleteRetreatTimer <= 0 &&
+          !state.awaitingLevelCompleteModal &&
+          state.bossDefeatTimer <= 0
+        ) {
           const freezeDurationSec =
             stageSpec?.freezeDurationSec ?? catalogSpec?.freezeDurationSec ?? 1.6;
           const slowDurationSec =
@@ -8373,10 +8630,18 @@ export function stepGame(
             state.width * 0.35
           );
           for (let h = 1; h < frostPrimaryHits; h++) {
-            if (state.levelTransitionTimer > 0 || state.bossDefeatTimer > 0) break;
+            if (
+              state.levelTransitionTimer > 0 ||
+              state.levelCompleteRetreatTimer > 0 ||
+              state.awaitingLevelCompleteModal ||
+              state.bossDefeatTimer > 0
+            ) {
+              break;
+            }
             if (
               primary.ghost.caught ||
               primary.ghost.lifecycle === 'dying' ||
+              primary.ghost.hp <= 0 ||
               state.scoredGhostIds.has(primary.ghost.id)
             ) {
               break;
@@ -8389,41 +8654,55 @@ export function stepGame(
               recordFollowUpOutcome(follow);
             }
           }
-          pushHelperAttackBeamFx(
-            state.helperCompanion,
-            activeHelperId,
-            firstResult.x,
-            firstResult.y,
-            firstResult.x,
-            firstResult.y,
-            { variant: 'field', fieldRadiusPx: frostStormRadius }
-          );
-          let frozenCount = 0;
-          const seenIceIds = new Set<number>();
-          for (const candidate of helperTargets) {
-            if (seenIceIds.has(candidate.ghost.id)) continue;
-            if (candidate.ghost.caught || candidate.ghost.lifecycle === 'dying') continue;
-            seenIceIds.add(candidate.ghost.id);
-            candidate.ghost.helperSlowTimer = Math.max(
-              candidate.ghost.helperSlowTimer ?? 0,
-              slowDurationSec
+          if (
+            state.levelTransitionTimer <= 0 &&
+            state.levelCompleteRetreatTimer <= 0 &&
+            !state.awaitingLevelCompleteModal &&
+            state.bossDefeatTimer <= 0
+          ) {
+            pushHelperAttackBeamFx(
+              state.helperCompanion,
+              activeHelperId,
+              firstResult.x,
+              firstResult.y,
+              firstResult.x,
+              firstResult.y,
+              { variant: 'field', fieldRadiusPx: frostStormRadius }
             );
-            if (frozenCount < maxFreezeCount) {
-              candidate.ghost.helperFreezeTimer = Math.max(
-                candidate.ghost.helperFreezeTimer ?? 0,
-                freezeDurationSec
+            let frozenCount = 0;
+            const seenIceIds = new Set<number>();
+            for (const candidate of helperTargets) {
+              if (seenIceIds.has(candidate.ghost.id)) continue;
+              if (
+                candidate.ghost.isBoss ||
+                candidate.ghost.caught ||
+                candidate.ghost.lifecycle === 'dying' ||
+                candidate.ghost.hp <= 0
+              ) {
+                continue;
+              }
+              seenIceIds.add(candidate.ghost.id);
+              candidate.ghost.helperSlowTimer = Math.max(
+                candidate.ghost.helperSlowTimer ?? 0,
+                slowDurationSec
               );
-              emitRipple(
-                state,
-                candidate.bounds.cx,
-                candidate.bounds.hitCy,
-                10,
-                54,
-                0.42,
-                '#67E8F9',
-                'pop'
-              );
-              frozenCount += 1;
+              if (frozenCount < maxFreezeCount) {
+                candidate.ghost.helperFreezeTimer = Math.max(
+                  candidate.ghost.helperFreezeTimer ?? 0,
+                  freezeDurationSec
+                );
+                emitRipple(
+                  state,
+                  candidate.bounds.cx,
+                  candidate.bounds.hitCy,
+                  10,
+                  54,
+                  0.42,
+                  '#67E8F9',
+                  'pop'
+                );
+                frozenCount += 1;
+              }
             }
           }
         }
@@ -8432,11 +8711,13 @@ export function stepGame(
         if (
           effectKind === 'shadow_strike' &&
           state.levelTransitionTimer <= 0 &&
+          state.levelCompleteRetreatTimer <= 0 &&
+          !state.awaitingLevelCompleteModal &&
           state.bossDefeatTimer <= 0
         ) {
           const shadowPrimaryHits = stageSpec?.primaryHits ?? catalogSpec?.hitsPerTarget ?? 2;
           for (let h = 1; h < shadowPrimaryHits; h++) {
-            if (state.levelTransitionTimer > 0 || state.bossDefeatTimer > 0) break;
+            if (state.levelTransitionTimer > 0 || state.levelCompleteRetreatTimer > 0 || state.awaitingLevelCompleteModal || state.bossDefeatTimer > 0) break;
             if (
               primary.ghost.caught ||
               primary.ghost.lifecycle === 'dying' ||
@@ -8473,7 +8754,7 @@ export function stepGame(
             ) {
               continue;
             }
-            if (state.levelTransitionTimer > 0 || state.bossDefeatTimer > 0) break;
+            if (state.levelTransitionTimer > 0 || state.levelCompleteRetreatTimer > 0 || state.awaitingLevelCompleteModal || state.bossDefeatTimer > 0) break;
             hitTargetIds.add(extra.ghost.id);
             const blinkRes = handlePointerTap(
               state,
@@ -8516,11 +8797,13 @@ export function stepGame(
         if (
           effectKind === 'electric_field' &&
           state.levelTransitionTimer <= 0 &&
+          state.levelCompleteRetreatTimer <= 0 &&
+          !state.awaitingLevelCompleteModal &&
           state.bossDefeatTimer <= 0
         ) {
           const elecPrimaryHits = stageSpec?.primaryHits ?? catalogSpec?.hitsPerTarget ?? 1;
           for (let h = 1; h < elecPrimaryHits; h++) {
-            if (state.levelTransitionTimer > 0 || state.bossDefeatTimer > 0) break;
+            if (state.levelTransitionTimer > 0 || state.levelCompleteRetreatTimer > 0 || state.awaitingLevelCompleteModal || state.bossDefeatTimer > 0) break;
             if (
               primary.ghost.caught ||
               primary.ghost.lifecycle === 'dying' ||
@@ -8576,7 +8859,7 @@ export function stepGame(
             ) {
               continue;
             }
-            if (state.levelTransitionTimer > 0 || state.bossDefeatTimer > 0) break;
+            if (state.levelTransitionTimer > 0 || state.levelCompleteRetreatTimer > 0 || state.awaitingLevelCompleteModal || state.bossDefeatTimer > 0) break;
             hitTargetIds.add(entry.ghost.id);
             const fieldRes = handlePointerTap(
               state,
@@ -8603,22 +8886,36 @@ export function stepGame(
             }
           }
 
-          for (const { entry } of inFieldTargets) {
-            if (entry.ghost.caught || entry.ghost.lifecycle === 'dying') continue;
-            entry.ghost.helperStunTimer = Math.max(
-              entry.ghost.helperStunTimer ?? 0,
-              stunDurationSec
-            );
-            emitRipple(
-              state,
-              entry.bounds.cx,
-              entry.bounds.hitCy,
-              9,
-              46,
-              0.38,
-              '#FACC15',
-              'pop'
-            );
+          if (
+            state.levelTransitionTimer <= 0 &&
+            state.levelCompleteRetreatTimer <= 0 &&
+            !state.awaitingLevelCompleteModal &&
+            state.bossDefeatTimer <= 0
+          ) {
+            for (const { entry } of inFieldTargets) {
+              if (
+                entry.ghost.isBoss ||
+                entry.ghost.caught ||
+                entry.ghost.lifecycle === 'dying' ||
+                entry.ghost.hp <= 0
+              ) {
+                continue;
+              }
+              entry.ghost.helperStunTimer = Math.max(
+                entry.ghost.helperStunTimer ?? 0,
+                stunDurationSec
+              );
+              emitRipple(
+                state,
+                entry.bounds.cx,
+                entry.bounds.hitCy,
+                9,
+                46,
+                0.38,
+                '#FACC15',
+                'pop'
+              );
+            }
           }
         }
 
@@ -8631,6 +8928,8 @@ export function stepGame(
         if (
           effectKind === 'dragon_legendary' &&
           state.levelTransitionTimer <= 0 &&
+          state.levelCompleteRetreatTimer <= 0 &&
+          !state.awaitingLevelCompleteModal &&
           state.bossDefeatTimer <= 0
         ) {
           const dragonStage = getDragonEvolutionStage(state.helperCompanion.level);
@@ -8662,7 +8961,7 @@ export function stepGame(
           // Additional primary hits for multi-HP / boss targets (Lv2-4: up to 2 hits, Lv5: up to 3 hits)
           const extraPrimaryHits = Math.max(0, dragonStage.primaryHits - 1);
           for (let h = 0; h < extraPrimaryHits; h++) {
-            if (state.levelTransitionTimer > 0 || state.bossDefeatTimer > 0) break;
+            if (state.levelTransitionTimer > 0 || state.levelCompleteRetreatTimer > 0 || state.awaitingLevelCompleteModal || state.bossDefeatTimer > 0) break;
             if (
               primary.ghost.caught ||
               primary.ghost.lifecycle === 'dying' ||
@@ -8711,7 +9010,7 @@ export function stepGame(
             ) {
               continue;
             }
-            if (state.levelTransitionTimer > 0 || state.bossDefeatTimer > 0) break;
+            if (state.levelTransitionTimer > 0 || state.levelCompleteRetreatTimer > 0 || state.awaitingLevelCompleteModal || state.bossDefeatTimer > 0) break;
             hitTargetIds.add(extra.ghost.id);
             const extraRes = handlePointerTap(
               state,
@@ -8859,7 +9158,11 @@ export function stepGame(
             !g.caught &&
             g.lifecycle !== 'dying' &&
             g.hp > 0 &&
-            !state.scoredGhostIds.has(g.id)
+            !(g.isBoss && g.boss && g.boss.hp <= 0) &&
+            !state.scoredGhostIds.has(g.id) &&
+            isGhostTappable(g) &&
+            !(g.kind === 'prankster' && g.prankStage !== 'real') &&
+            !(g.kind === 'fiery' && (g.fieryDodgeTimer ?? 0) > 0)
         );
         if (liveGhost) {
           const sp = state.spawnPoints.find((s) => s.id === liveGhost.spawnId);
@@ -8879,6 +9182,7 @@ export function stepGame(
             liveGhost &&
             !(state.abilities.lanternRemaining > 0 && Boolean(liveGhost.isBoss && liveGhost.boss)) &&
             state.levelTransitionTimer <= 0 &&
+            state.levelCompleteRetreatTimer <= 0 &&
             state.bossDefeatTimer <= 0 &&
             !state.awaitingLevelCompleteModal
           ) {
@@ -8925,12 +9229,22 @@ export function stepGame(
           progress: 0,
           duration: HERO_AUTO_ATTACK_BOLT_DURATION_SEC,
         });
+        if (heroAuto.bolts.length > 16) {
+          heroAuto.bolts.splice(0, heroAuto.bolts.length - 16);
+        }
       } else {
         heroAuto.timer = heroAuto.intervalSec;
         heroAuto.targetGhostId = null;
       }
     }
-  } else if (state.heroAutoAttack.bolts.length > 0 && (inLevelTransition || inBossDefeat || state.phase !== 'playing')) {
+  } else if (
+    state.heroAutoAttack.bolts.length > 0 &&
+    (inLevelTransition ||
+      inLevelCompleteRetreat ||
+      awaitingModalHold ||
+      inBossDefeat ||
+      state.phase !== 'playing')
+  ) {
     state.heroAutoAttack.bolts = [];
     state.heroAutoAttack.targetGhostId = null;
   }
@@ -9008,6 +9322,7 @@ export function activateAbility(
     state.phase !== 'playing' ||
     state.levelTransitionTimer > 0 ||
     state.levelCompleteRetreatTimer > 0 ||
+    state.awaitingLevelCompleteModal ||
     state.bossDefeatTimer > 0 ||
     state.lives <= 0
   ) {
@@ -9062,15 +9377,21 @@ export function activateAbility(
       return { ok: false, abilityId, reason: 'already_active' };
     }
     ab.lanternRemaining = def.durationSec;
-    // Purge any in-flight Hero auto-attack bolts targeting a Boss so Sihirli Fener guarantees 0 Boss auto-damage
-    if (state.heroAutoAttack.bolts.length > 0) {
-      const bossIds = new Set(
-        state.ghosts.filter((g) => Boolean(g.isBoss && g.boss)).map((g) => g.id)
-      );
-      if (bossIds.size > 0) {
+    // Purge any in-flight Hero auto-attack bolts & lock targeting a Boss so Sihirli Fener guarantees 0 Boss auto-damage
+    const bossIds = new Set(
+      state.ghosts.filter((g) => Boolean(g.isBoss && g.boss)).map((g) => g.id)
+    );
+    if (bossIds.size > 0) {
+      if (state.heroAutoAttack.bolts.length > 0) {
         state.heroAutoAttack.bolts = state.heroAutoAttack.bolts.filter(
           (bolt) => !bossIds.has(bolt.targetGhostId)
         );
+      }
+      if (
+        state.heroAutoAttack.targetGhostId !== null &&
+        bossIds.has(state.heroAutoAttack.targetGhostId)
+      ) {
+        state.heroAutoAttack.targetGhostId = null;
       }
     }
     // Allow any completely submerged (not yet tappable) ghost to finish emerging naturally before freezing;

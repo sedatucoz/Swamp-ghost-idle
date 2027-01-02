@@ -177,18 +177,22 @@ test('4. Boss escapes across all 5 Bosses (L10/20/30/40/50) share the exact 3-li
   for (const bossLevel of [10, 20, 30, 40, 50] as const) {
     const rng = makeSeededRng(bossLevel * 71);
     const state = createInitialState(1440, 900, 0, 'master'); // quota = 10
-    startGame(state, rng, bossLevel, 'master');
-    for (let i = 0; i < 40; i++) stepGame(state, 0.025, rng);
+    startGame(state, rng, bossLevel, 'master', bossLevel > 20);
+    for (let i = 0; i < 40; i++) {
+      state.heroAutoAttack.timer = -999;
+      stepGame(state, 0.025, rng);
+    }
 
     const boss = getActiveBoss(state);
     assert.ok(boss && boss.boss);
     const initialHp = boss.boss.hp;
     assert.equal(state.lives, 3);
 
-    // Position right before quota #1 completion (9/10) and let Boss naturally cross lower swamp boundary
+    // Position right before quota #1 completion (9/10) and let Boss naturally attack/trigger escape quota
     state.missedCount = 9;
     let escapedCount = 0;
     for (let i = 0; i < 900; i++) {
+      state.heroAutoAttack.timer = -999;
       const ev = stepGame(state, 0.025, rng);
       if (ev.bossEscaped) {
         escapedCount += 1;

@@ -12,6 +12,11 @@ import {
   getLoadedReferenceGhostImage,
   isCoreReferenceGhostKind,
 } from './referenceGhostSprites';
+import {
+  computeBossEntranceCue,
+  computeHitSquashStretch,
+  computeOrganicGhostMotion,
+} from './combatVisualPolish';
 import type { GhostEntity, GhostKind, PoolSurfaceState, SpawnPoint } from './types';
 
 export interface MorphPoint {
@@ -3295,7 +3300,12 @@ export function drawMorphingSwampGhost(
       bossRecoilWave > 0 && !isPoisonBalloon
         ? 1 + bossRecoilWave * (isSwampMonster ? 0.025 : 0.04)
         : 1.0;
-    const uniformScale = hitPulse * bossRecoilScale;
+
+    const bossEntrance = ghost.isBoss
+      ? computeBossEntranceCue(emerge, ghost.age)
+      : null;
+    const entranceScale = bossEntrance?.active ? bossEntrance.settleScale : 1.0;
+    const uniformScale = hitPulse * bossRecoilScale * entranceScale;
 
     const rect = computeReferenceSpriteDrawRect(
       spec,
@@ -3321,9 +3331,39 @@ export function drawMorphingSwampGhost(
       verticalShiftY = (1 - m) * fullSubmergeDist;
     }
 
+    // Per-ghost phase-desynced organic idle motion so neighboring ghosts never move in lockstep
+    const organic =
+      ghost.lifecycle === 'dying' || ghost.lifecycle === 'sinking'
+        ? {
+            breatheScaleX: 1,
+            breatheScaleY: 1,
+            microSwayX: 0,
+            microBobY: 0,
+            microTilt: 0,
+          }
+        : computeOrganicGhostMotion({
+            ghostId: ghost.id,
+            wobbleSeed: ghost.wobbleSeed,
+            nowSeconds,
+            scale: s,
+            kind: ghost.kind,
+            isBoss: Boolean(ghost.isBoss),
+            isApproaching: isApproach,
+            emergeProgress: emerge,
+          });
+
+    // Waterline-anchored tactile squash-and-stretch on regular & Boss hits (never recolors artwork)
+    const hitSquash = computeHitSquashStretch({
+      hitRecoilTimer: ghost.hitRecoilTimer,
+      hitFlash: ghost.hitFlash,
+      isBoss: Boolean(ghost.isBoss),
+      bossRecoilTimer: ghost.boss?.damageRecoilTimer ?? 0,
+      scale: s,
+    });
+
     // Gentle living hover sway & species-tailored hit feedback around waterline center
-    const swayX = (ghost.offsetX || 0) * s * 0.65;
-    const bobY = (ghost.offsetY || 0) * s * 0.45;
+    const swayX = (ghost.offsetX || 0) * s * 0.65 + organic.microSwayX;
+    const bobY = (ghost.offsetY || 0) * s * 0.45 + organic.microBobY;
     const recoilShakeX =
       ghost.hitRecoilTimer > 0.01
         ? Math.sin(nowSeconds * 72) * 3.2 * s * clamp(ghost.hitRecoilTimer / 0.22, 0, 1)
@@ -3337,8 +3377,9 @@ export function drawMorphingSwampGhost(
           : Math.sin(nowSeconds * 84) * 3.8 * s * bossRecoilNorm
         : 0;
     const heavyShiftY =
-      bossRecoilWave > 0 && isSwampMonster ? bossRecoilWave * 3.5 * s : 0;
-    const pivotTilt = clamp((ghost.tilt || 0) * 0.55, -0.14, 0.14);
+      (bossRecoilWave > 0 && isSwampMonster ? bossRecoilWave * 3.5 * s : 0) +
+      hitSquash.recoilLiftY;
+    const pivotTilt = clamp((ghost.tilt || 0) * 0.55 + organic.microTilt, -0.15, 0.15);
 
     // Subtle distance fade for distant approaching ghosts without recoloring the sprite
     const approachAlpha = isApproach ? lerp(0.84, 1.0, pose.depthProminence) : 1.0;
@@ -3354,10 +3395,45 @@ export function drawMorphingSwampGhost(
       ctx.rotate(pivotTilt);
     }
 
-    // Poison Balloon: soft elastic squash/stretch pulse ONLY during active hit compression
+    // Combined subtle organic breathing + hit squash-and-stretch (Poison Balloon adds extra elastic pulse)
+    let finalScaleX = organic.breatheScaleX * hitSquash.scaleX;
+    let finalScaleY = organic.breatheScaleY * hitSquash.scaleY;
+    if (ghost.lifecycle === 'dying') {
+      // Smooth waterline melt-collapse as caught ghost returns into the swamp
+      const dyingFrac = clamp(1 - livePose.bodyMorph, 0, 1);
+      const meltSquash = Math.sin(dyingFrac * Math.PI) * 0.11;
+      finalScaleX *= 1 + meltSquash;
+      finalScaleY *= 1 - meltSquash * 0.65;
+    }
     if (isPoisonBalloon && bossRecoilWave > 0.005) {
-      const elasticSquash = bossRecoilWave * 0.065;
-      ctx.scale(1 + elasticSquash, 1 - elasticSquash * 0.85);
+      const elasticSquash = bossRecoilWave * 0.055;
+      finalScaleX *= 1 + elasticSquash;
+      finalScaleY *= 1 - elasticSquash * 0.85;
+    }
+    if (Math.abs(finalScaleX - 1) > 0.001 || Math.abs(finalScaleY - 1) > 0.001) {
+      ctx.scale(finalScaleX, finalScaleY);
+    }
+
+    // Crisp flat-matte golden Crit impact rim strictly BEHIND sprite (never recolors PNG artwork)
+    if (ghost.hitFlash > 0.145 && ghost.lifecycle !== 'dying') {
+      const critNorm = clamp((ghost.hitFlash - 0.12) / 0.06, 0, 1);
+      const rx = rect.width * (0.44 + (1 - critNorm) * 0.12);
+      const ry = rect.height * (0.4 + (1 - critNorm) * 0.1);
+      const cy = -rect.visibleHeight * 0.52;
+      ctx.save();
+      ctx.globalAlpha = critNorm * 0.72;
+      ctx.strokeStyle = c.dark;
+      ctx.lineWidth = Math.max(3.2, 4.4 * s);
+      ctx.beginPath();
+      ctx.ellipse(0, cy, rx, ry, 0, 0, Math.PI * 2);
+      ctx.stroke();
+
+      ctx.strokeStyle = '#FEF08A';
+      ctx.lineWidth = Math.max(2.0, 2.8 * s);
+      ctx.beginPath();
+      ctx.ellipse(0, cy, rx, ry, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
     }
 
     // Angry Ghost: subtle crisp pale-white / crimson impact ring behind sprite on hit (never recolors artwork)
@@ -3440,6 +3516,56 @@ export function drawMorphingSwampGhost(
         isContinuousRising
       );
       evalData.halfW = prevHalfW;
+
+      // Clean flat-matte dissolve water ring as a caught ghost sinks back into the swamp
+      if (ghost.lifecycle === 'dying' && livePose.bodyMorph > 0.06) {
+        const dissolveP = clamp(1 - livePose.bodyMorph, 0, 1);
+        const dissolveAlpha = Math.sin(dissolveP * Math.PI) * 0.65;
+        const dRx = rect.waterlineHalfW * (0.95 + dissolveP * 0.55);
+        const dRy = Math.max(5, dRx * 0.24);
+        ctx.save();
+        ctx.globalAlpha = dissolveAlpha;
+        ctx.strokeStyle = c.cream;
+        ctx.lineWidth = Math.max(1.8, 2.6 * s * (1 - dissolveP * 0.4));
+        ctx.beginPath();
+        ctx.ellipse(baseX, immersionY + 2 * s, dRx, dRy, 0, Math.PI * 0.06, Math.PI * 0.94);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // Subtle flat-matte Boss arrival water crest rings (strictly palette-matched, zero neon)
+      if (bossEntrance?.active && bossEntrance.ringAlpha > 0.03) {
+        const ringRx = rect.waterlineHalfW * 1.12 * bossEntrance.ringRadiusScale;
+        const ringRy = Math.max(6, ringRx * 0.24);
+        ctx.save();
+        ctx.globalAlpha = bossEntrance.ringAlpha * lifeOpacity;
+        ctx.strokeStyle = c.cream;
+        ctx.lineWidth = Math.max(2, 3.4 * s * (1 - bossEntrance.progress * 0.45));
+        ctx.beginPath();
+        ctx.ellipse(baseX, immersionY + 2 * s, ringRx, ringRy, 0, Math.PI * 0.06, Math.PI * 0.94);
+        ctx.stroke();
+
+        ctx.globalAlpha = bossEntrance.ringAlpha * 0.58 * lifeOpacity;
+        ctx.strokeStyle = c.dark;
+        ctx.lineWidth = Math.max(1.5, 2.2 * s);
+        ctx.beginPath();
+        ctx.ellipse(baseX, immersionY + 5 * s, ringRx * 0.86, ringRy * 0.82, 0, Math.PI * 0.1, Math.PI * 0.9);
+        ctx.stroke();
+
+        // Outer staggered swamp swell crest
+        if (bossEntrance.progress > 0.18) {
+          const outerP = clamp((bossEntrance.progress - 0.18) / 0.82, 0, 1);
+          const outerRx = rect.waterlineHalfW * (1.28 + outerP * 0.62);
+          const outerRy = Math.max(7, outerRx * 0.23);
+          ctx.globalAlpha = (1 - outerP) * 0.42 * lifeOpacity;
+          ctx.strokeStyle = c.light;
+          ctx.lineWidth = Math.max(1.4, 2.1 * s * (1 - outerP * 0.4));
+          ctx.beginPath();
+          ctx.ellipse(baseX, immersionY + 4 * s, outerRx, outerRy, 0, Math.PI * 0.14, Math.PI * 0.86);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
     }
 
     ctx.restore();

@@ -87,15 +87,18 @@ test('Item 13: Levels 1-6 transition sequentially without stalling, emit unique 
 
     // Clear preparation window cleanly
     for (let f = 0; f < 30; f++) {
+      state.heroAutoAttack.timer = -999;
       stepGame(state, 0.08, rng);
     }
 
     let completedThisLevel = false;
-    for (let safety = 0; safety < 160 && !completedThisLevel; safety++) {
+    for (let safety = 0; safety < 240 && !completedThisLevel; safety++) {
+      state.heroAutoAttack.timer = -999;
       if (state.ghosts.filter((g) => !g.caught && !g.ambient).length === 0) {
         spawnRandomGhost(state, rng);
       }
       for (let f = 0; f < 10; f++) {
+        state.heroAutoAttack.timer = -999;
         const stepEv = stepGame(state, 0.06, rng);
         if (stepEv.leveledUpTo) {
           completedThisLevel = true;
@@ -109,10 +112,13 @@ test('Item 13: Levels 1-6 transition sequentially without stalling, emit unique 
       if (target) {
         const sp = state.spawnPoints.find((s) => s.id === target.spawnId);
         if (sp) {
-          const b = getGhostVisualBounds(target, sp, state.swampMesh);
-          const tap = handlePointerTap(state, b.cx, b.hitCy, rng);
-          if (tap.leveledUpTo || tap.helperAutoCaught?.leveledUpTo) {
-            completedThisLevel = true;
+          for (let h = 0; h < 25 && !target.caught && !completedThisLevel; h++) {
+            state.hitstopTimer = 0;
+            const b = getGhostVisualBounds(target, sp, state.swampMesh);
+            const tap = handlePointerTap(state, b.cx, b.hitCy, rng);
+            if (tap.leveledUpTo || tap.helperAutoCaught?.leveledUpTo) {
+              completedThisLevel = true;
+            }
           }
         }
       }
@@ -148,9 +154,11 @@ test('Item 13: Levels 1-6 transition sequentially without stalling, emit unique 
   const remounted = createInitialState(390, 844, 0, 'normal');
   assert.notEqual(remounted.engineInstanceId, state.engineInstanceId);
   startGame(remounted, makeSeededRng(20261302), 1, 'normal', false);
+  remounted.levelCaught = remounted.levelKillTarget;
   remounted.levelXp = getLevelRequiredXp(1, 'normal');
   remounted.levelPrepTimer = 0;
   remounted.levelTransitionTimer = 0;
+  remounted.heroAutoAttack.timer = -999;
   const remountStep = stepGame(remounted, 0.05, makeSeededRng(20261303));
   assert.equal(remountStep.leveledUpTo, 2);
   assert.ok(remounted.lastCompletedLevelStats);
@@ -168,7 +176,10 @@ test('Item 13: Boss Levels 10 & 20 defeat transitions cleanly and never stalls',
     if (!state.ghosts.some((g) => g.isBoss)) {
       spawnBossForLevel(state, rng);
     }
-    for (let i = 0; i < 40; i++) stepGame(state, 0.05, rng);
+    for (let i = 0; i < 40; i++) {
+      state.heroAutoAttack.timer = -999;
+      stepGame(state, 0.05, rng);
+    }
 
     const boss = state.ghosts.find((g) => g.isBoss && g.boss);
     assert.ok(boss && boss.boss);
@@ -285,14 +296,14 @@ test('Item 12: Multi-tap badge centers directly above ghost silhouette and parti
   }
   assert.ok(tall, 'Level 4 must be able to spawn Tall Ghost');
   tall.emergeProgress = 1;
-  tall.maxHp = 2;
-  tall.hp = 2;
+  tall.maxHp = 4;
+  tall.hp = 4;
   const sp = state.spawnPoints.find((s) => s.id === tall.spawnId)!;
   const b = getGhostVisualBounds(tall, sp, state.swampMesh);
   const partialTap = handlePointerTap(state, b.cx, b.hitCy, rng);
   assert.equal(partialTap.hit, true);
   assert.equal(partialTap.partialHit, true);
-  assert.equal(tall.hp, 1);
+  assert.equal(tall.hp, 2);
   const hasVerboseTapText = state.floatingTexts.some((ft) =>
     ft.text.toUpperCase().includes('DOKUNUŞ')
   );
@@ -363,7 +374,7 @@ test('Items 9, 11 & 14: Compact home panel, simplified shop grids/tabs, and refe
   assert.ok(homeSrc.includes('BAŞLAT'));
 
   const shopSrc = readSource('src/components/GhostShopModal.tsx');
-  assert.ok(shopSrc.includes('min-h-[30px] sm:min-h-[34px]'), 'Shop tabs must be compact');
+  assert.ok(shopSrc.includes('!h-[36px] sm:!h-[40px]'), 'Shop tabs must be compact');
   assert.ok(shopSrc.includes('shop-panel-magic-items'));
   assert.ok(shopSrc.includes('shop-panel-chests'));
   assert.ok(shopSrc.includes('shop-panel-daily-deals'));

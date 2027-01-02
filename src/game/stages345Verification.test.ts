@@ -454,12 +454,15 @@ test('Stage 5.4–5.7 — Purchase, persistence, single-active switching, timer 
     setActiveHelperCompanion(state, id, 1, true);
     const ghosts = ensureGhosts(state, 2, rng);
     assert.ok(ghosts.length >= 1);
-    ghosts[0].maxHp = 1;
-    ghosts[0].hp = 1;
+    for (const g of ghosts) {
+      g.maxHp = 1;
+      g.hp = 1;
+    }
 
     // Disabled helper never attacks
     setActiveHelperCompanion(state, id, 1, false);
     state.helperCompanion.autoAttackTimerSec = 11.99;
+    state.heroAutoAttack.timer = -999;
     stepGame(state, 0.05, rng);
     assert.equal(state.helperCompanion.autoCatchCount, 0);
 
@@ -469,6 +472,7 @@ test('Stage 5.4–5.7 — Purchase, persistence, single-active switching, timer 
     const scoreBefore = state.score;
     const xpBefore = state.levelXp;
     const caughtBefore = state.caughtCount;
+    state.heroAutoAttack.timer = -999;
     stepGame(state, 0.05, rng);
 
     assert.equal(state.helperCompanion.autoCatchCount, 1, `${id} must execute 1 real attack at 12s`);

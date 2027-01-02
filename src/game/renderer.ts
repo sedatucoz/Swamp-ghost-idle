@@ -1,4 +1,12 @@
 import { getCharacterDefinition } from './characters';
+import {
+  classifyFloatingText,
+  computeBossDefeatChoreography,
+  computeFloatingTextMotion,
+  formatCompactHp,
+  HpBarLagTracker,
+  ManualTapImpactPool,
+} from './combatVisualPolish';
 import { renderCosmeticEffects } from './cosmeticEffects';
 import { HELPER_VISUAL_THEMES, PHOENIX_HELPER_ID } from './helperCompanion';
 import {
@@ -51,6 +59,9 @@ export class SwampSceneRenderer {
   private sceneryCacheCanvas: HTMLCanvasElement | null = null;
   private sceneryCacheCtx: CanvasRenderingContext2D | null = null;
   private sceneryCacheKey = '';
+  private readonly hpLagTracker = new HpBarLagTracker();
+  private readonly manualTapImpacts = new ManualTapImpactPool();
+  private lastVfxTime = 0;
 
   constructor() {
     this.colors = readCssPalette();
@@ -59,6 +70,33 @@ export class SwampSceneRenderer {
   public refreshPalette(): PaletteColors {
     this.colors = readCssPalette();
     return this.colors;
+  }
+
+  public spawnManualTapImpact(params: {
+    readonly x: number;
+    readonly y: number;
+    readonly scale?: number;
+    readonly isCrit?: boolean;
+    readonly isDoubleStrike?: boolean;
+    readonly isBossHit?: boolean;
+    readonly comboTier?: number;
+  }): void {
+    this.manualTapImpacts.spawn(params);
+  }
+
+  public dispose(): void {
+    if (this.sceneryCacheCanvas) {
+      this.sceneryCacheCanvas.width = 0;
+      this.sceneryCacheCanvas.height = 0;
+      this.sceneryCacheCanvas = null;
+    }
+    this.sceneryCacheCtx = null;
+    this.sceneryCacheKey = '';
+    this.spawnById.clear();
+    this.surfaceById.clear();
+    this.hpLagTracker.clear();
+    this.manualTapImpacts.clear();
+    this.lastVfxTime = 0;
   }
 
   /**
@@ -357,56 +395,157 @@ export class SwampSceneRenderer {
       ctx.restore();
     }
 
+    const vfxDt =
+      this.lastVfxTime > 0
+        ? Math.min(0.08, Math.max(0, nowSeconds - this.lastVfxTime))
+        : 0.016;
+    this.lastVfxTime = nowSeconds;
+
+    if (state.phase !== 'playing') {
+      this.manualTapImpacts.clear();
+      this.hpLagTracker.clear();
+    } else {
+      this.manualTapImpacts.step(vfxDt);
+      this.hpLagTracker.beginFrame();
+    }
+
     drawScaryClawSwipeVfx(ctx, state, c);
     drawSelectedTargetReticle(ctx, state, nowSeconds, spawnById, surfaceById);
     drawHelperAttackBeams(ctx, state);
     drawHeroAutoAttackBolts(ctx, state, nowSeconds);
     drawSecondaryAttackFx(ctx, state);
+    drawManualTapImpacts(ctx, this.manualTapImpacts, perfProfile);
     renderCosmeticEffects(
       ctx,
       state.cosmeticEffects,
-      state.effectsEnabled && perfProfile.enableHeavyGlow,
+      state.effectsEnabled,
       effectIntensityAlpha * perfProfile.particleScale
     );
     drawBossAttackTelegraphAndFlash(ctx, state, nowSeconds, c);
+    drawBossDefeatCelebration(ctx, state, c, perfProfile);
     drawActiveAbilityOverlayVfx(ctx, state, nowSeconds);
 
     // 3. In-world flat-matte Boss Health Bar, regular ghost HP bars & rare tap-to-collect Life/Gold drops
-    drawInWorldBossHealthBar(ctx, state, nowSeconds, c, spawnById, surfaceById);
-    drawMultiHitGhostPips(ctx, state, nowSeconds, c, spawnById, surfaceById);
+    drawInWorldBossHealthBar(
+      ctx,
+      state,
+      nowSeconds,
+      c,
+      spawnById,
+      surfaceById,
+      this.hpLagTracker,
+      vfxDt
+    );
+    drawMultiHitGhostPips(
+      ctx,
+      state,
+      nowSeconds,
+      c,
+      spawnById,
+      surfaceById,
+      this.hpLagTracker,
+      vfxDt
+    );
+    if (state.phase === 'playing') {
+      this.hpLagTracker.pruneStale();
+    }
     drawSwampDrops(ctx, state, nowSeconds, c);
 
-    // 4. Crisp flat floating damage & score popups (distinct styling for normal vs critical hits)
+    // 4. Crisp flat floating damage & score popups (distinct hierarchy for normal, auto, crit, chain, area & gold)
     ctx.save();
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     for (let i = 0; i < state.floatingTexts.length; i++) {
       const ft = state.floatingTexts[i];
       if (!ft.active) continue;
-      const t = ft.life / ft.maxLife;
-      const popScale = t < 0.16 ? 0.72 + (t / 0.16) * 0.36 : t > 0.72 ? Math.max(0, 1 - (t - 0.72) / 0.28) : 1;
-      if (popScale <= 0.08) continue;
+      const motion = computeFloatingTextMotion(
+        ft.life,
+        ft.maxLife,
+        Boolean(ft.isCrit),
+        Boolean(ft.isDoubleStrike)
+      );
+      if (motion.alpha <= 0.05 || motion.scale <= 0.08) continue;
 
+      const category = ft.category ?? classifyFloatingText(ft.text, ft.isCrit, ft.isDoubleStrike);
       const isSpecialHit = Boolean(ft.isCrit || ft.isDoubleStrike);
       const isDualSpecial = Boolean(ft.isCrit && ft.isDoubleStrike);
       const textScale = ft.scale ?? 1;
-      const fontPx = Math.max(15, Math.round(22 * textScale));
+      const fontPx = Math.max(14, Math.round(21 * textScale));
+
       ctx.save();
-      ctx.translate(ft.x, ft.y);
-      ctx.scale(popScale, popScale);
-      ctx.font = `${isSpecialHit ? '900' : '700'} ${fontPx}px "JetBrains Mono", ui-monospace, monospace`;
-      ctx.lineWidth = isDualSpecial ? 7 : isSpecialHit ? 6 : 5;
+      ctx.globalAlpha = motion.alpha;
+      ctx.translate(ft.x + motion.shakeX, ft.y + motion.offsetY);
+      ctx.scale(motion.scale, motion.scale);
+      ctx.font = `${
+        isSpecialHit || category === 'gold' || category === 'boss_hit'
+          ? '900'
+          : category === 'auto'
+          ? '700'
+          : '800'
+      } ${fontPx}px "JetBrains Mono", ui-monospace, monospace`;
+      ctx.lineWidth = isDualSpecial
+        ? 6.5
+        : isSpecialHit
+        ? 5.8
+        : category === 'boss_hit'
+        ? 5.5
+        : category === 'auto'
+        ? 4.2
+        : 5;
       ctx.lineJoin = 'round';
       ctx.strokeStyle = isDualSpecial
         ? '#7C2D12'
-        : ft.isCrit
+        : category === 'crit'
         ? '#422006'
-        : ft.isDoubleStrike
+        : category === 'double_strike'
         ? '#3B0764'
+        : category === 'chain'
+        ? '#0C4A6E'
+        : category === 'area'
+        ? '#451A03'
+        : category === 'boss_hit'
+        ? '#2E1065'
+        : category === 'combo'
+        ? '#134E4A'
         : c.dark;
       ctx.strokeText(ft.text, 0, 0);
       ctx.fillStyle = ft.color;
       ctx.fillText(ft.text, 0, 0);
+
+      // Compact flat-vector star/diamond glint beside Crit & Combo-boosted callouts (never obscures ghost faces)
+      if (category === 'crit' && ft.life < ft.maxLife * 0.65) {
+        const starR = Math.max(3.5, fontPx * 0.24);
+        const sx = -(ft.text.length * fontPx * 0.32) - starR * 1.1;
+        ctx.fillStyle = '#FEF08A';
+        ctx.strokeStyle = '#422006';
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.moveTo(sx, -starR);
+        ctx.lineTo(sx + starR * 0.34, -starR * 0.34);
+        ctx.lineTo(sx + starR, 0);
+        ctx.lineTo(sx + starR * 0.34, starR * 0.34);
+        ctx.lineTo(sx, starR);
+        ctx.lineTo(sx - starR * 0.34, starR * 0.34);
+        ctx.lineTo(sx - starR, 0);
+        ctx.lineTo(sx - starR * 0.34, -starR * 0.34);
+        ctx.closePath();
+        ctx.stroke();
+        ctx.fill();
+      } else if (category === 'combo' && ft.life < ft.maxLife * 0.55) {
+        const diaR = Math.max(2.6, fontPx * 0.17);
+        const dx = -(ft.text.length * fontPx * 0.32) - diaR * 1.15;
+        ctx.fillStyle = '#99F6E4';
+        ctx.strokeStyle = '#134E4A';
+        ctx.lineWidth = 1.3;
+        ctx.beginPath();
+        ctx.moveTo(dx, -diaR);
+        ctx.lineTo(dx + diaR * 0.72, 0);
+        ctx.lineTo(dx, diaR);
+        ctx.lineTo(dx - diaR * 0.72, 0);
+        ctx.closePath();
+        ctx.stroke();
+        ctx.fill();
+      }
       ctx.restore();
     }
     ctx.restore();
@@ -457,6 +596,19 @@ function drawHeroAutoAttackBolts(
     ctx.arc(b.x, b.y, 10.5 * pulse, 0, Math.PI * 2);
     ctx.fill();
 
+    // Crisp bottom-anchor cast pulse right as the Hero auto-bolt launches
+    if (b.progress < 0.28) {
+      const launchP = b.progress / 0.28;
+      ctx.save();
+      ctx.globalAlpha = (1 - launchP) * 0.7;
+      ctx.strokeStyle = '#C084FC';
+      ctx.lineWidth = 2.4 * (1 - launchP * 0.5);
+      ctx.beginPath();
+      ctx.arc(b.startX, b.startY, 6 + launchP * 16, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+
     // Crisp golden-white core orb
     ctx.fillStyle = '#FEF08A';
     ctx.strokeStyle = '#3B0764';
@@ -465,6 +617,23 @@ function drawHeroAutoAttackBolts(
     ctx.arc(b.x, b.y, 5.4 * pulse, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
+
+    // Arrival contact cross-spark right as the arcane bolt hits the target
+    if (b.progress > 0.84) {
+      const impP = Math.min(1, (b.progress - 0.84) / 0.16);
+      const spR = 7 + impP * 11;
+      ctx.save();
+      ctx.globalAlpha = (1 - impP * 0.5) * 0.85;
+      ctx.strokeStyle = '#E9D5FF';
+      ctx.lineWidth = 2.0;
+      ctx.beginPath();
+      ctx.moveTo(b.targetX - spR, b.targetY);
+      ctx.lineTo(b.targetX + spR, b.targetY);
+      ctx.moveTo(b.targetX, b.targetY - spR);
+      ctx.lineTo(b.targetX, b.targetY + spR);
+      ctx.stroke();
+      ctx.restore();
+    }
   }
   ctx.restore();
 }
@@ -505,7 +674,8 @@ function drawSelectedTargetReticle(
 }
 
 /**
- * Renders brief non-recursive secondary combat VFX arcs (Çift Vuruş, Zincirleme Saldırı, Alan Hasarı).
+ * Renders brief non-recursive secondary combat VFX arcs (Çift Vuruş, Zincirleme Saldırı, Alan Hasarı)
+ * using crisp flat-vector strokes that remain readable without covering ghost silhouettes.
  */
 function drawSecondaryAttackFx(
   ctx: CanvasRenderingContext2D,
@@ -516,43 +686,282 @@ function drawSecondaryAttackFx(
 
   ctx.save();
   ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
   for (let i = 0; i < arcs.length; i++) {
     const fx = arcs[i];
     const t = Math.max(0, Math.min(1, fx.age / Math.max(0.05, fx.duration)));
     const alpha = Math.max(0, 1 - t);
     if (alpha <= 0.04) continue;
 
-    ctx.globalAlpha = alpha * 0.92;
+    ctx.globalAlpha = alpha * 0.94;
     if (fx.kind === 'chain') {
-      const midX = (fx.fromX + fx.toX) * 0.5;
-      const midY = (fx.fromY + fx.toY) * 0.5 - 16;
-      ctx.strokeStyle = '#38BDF8';
-      ctx.lineWidth = 4.2 * (1 - t * 0.45);
+      // Multi-segment jagged electric bolt + mid-branch fork + target shock ring
+      const dx = fx.toX - fx.fromX;
+      const dy = fx.toY - fx.fromY;
+      const dist = Math.hypot(dx, dy) || 1;
+      const nx = -dy / dist;
+      const ny = dx / dist;
+      const jitter = Math.min(18, Math.max(8, dist * 0.08));
+      const sign = fx.id % 2 === 0 ? 1 : -1;
+      const p1x = fx.fromX + dx * 0.28 + nx * jitter * sign;
+      const p1y = fx.fromY + dy * 0.28 + ny * jitter * sign;
+      const p2x = fx.fromX + dx * 0.56 - nx * jitter * 0.85 * sign;
+      const p2y = fx.fromY + dy * 0.56 - ny * jitter * 0.85 * sign;
+      const p3x = fx.fromX + dx * 0.82 + nx * jitter * 0.55 * sign;
+      const p3y = fx.fromY + dy * 0.82 + ny * jitter * 0.55 * sign;
+
+      ctx.strokeStyle = '#0EA5E9';
+      ctx.lineWidth = 5.0 * (1 - t * 0.45);
       ctx.beginPath();
       ctx.moveTo(fx.fromX, fx.fromY);
-      ctx.lineTo(midX + 8, midY);
-      ctx.lineTo(midX - 6, midY + 9);
+      ctx.lineTo(p1x, p1y);
+      ctx.lineTo(p2x, p2y);
+      ctx.lineTo(p3x, p3y);
       ctx.lineTo(fx.toX, fx.toY);
       ctx.stroke();
 
+      // Secondary micro-fork from mid-joint
+      ctx.lineWidth = 2.2 * (1 - t * 0.4);
+      ctx.beginPath();
+      ctx.moveTo(p2x, p2y);
+      ctx.lineTo(p2x - nx * jitter * 0.9 * sign + dx * 0.1, p2y - ny * jitter * 0.9 * sign + dy * 0.1);
+      ctx.stroke();
+
+      // Crisp pale-ice core
       ctx.strokeStyle = '#E0F2FE';
-      ctx.lineWidth = 1.8;
+      ctx.lineWidth = 2.0 * (1 - t * 0.3);
+      ctx.beginPath();
+      ctx.moveTo(fx.fromX, fx.fromY);
+      ctx.lineTo(p1x, p1y);
+      ctx.lineTo(p2x, p2y);
+      ctx.lineTo(p3x, p3y);
+      ctx.lineTo(fx.toX, fx.toY);
+      ctx.stroke();
+
+      // Target discharge shock ring
+      ctx.strokeStyle = '#7DD3FC';
+      ctx.lineWidth = 2.2 * (1 - t * 0.5);
+      ctx.beginPath();
+      ctx.arc(fx.toX, fx.toY, 8 + t * 22, 0, Math.PI * 2);
       ctx.stroke();
     } else if (fx.kind === 'double_strike') {
+      // Twin parallel magenta-violet crescent slashes + crisp target cross-spark
       const ctrlX = (fx.fromX + fx.toX) * 0.5;
       const ctrlY = Math.min(fx.fromY, fx.toY) - 24;
-      ctx.strokeStyle = '#E879F9';
-      ctx.lineWidth = 3.8 * (1 - t * 0.4);
+      ctx.strokeStyle = '#D946EF';
+      ctx.lineWidth = 4.2 * (1 - t * 0.35);
       ctx.beginPath();
       ctx.moveTo(fx.fromX, fx.fromY);
       ctx.quadraticCurveTo(ctrlX, ctrlY, fx.toX, fx.toY);
       ctx.stroke();
+
+      ctx.strokeStyle = '#FAE8FF';
+      ctx.lineWidth = 2.0 * (1 - t * 0.3);
+      ctx.beginPath();
+      ctx.moveTo(fx.fromX + 4, fx.fromY + 5);
+      ctx.quadraticCurveTo(ctrlX + 3, ctrlY + 10, fx.toX, fx.toY);
+      ctx.stroke();
+
+      // Twin diagonal slash cross at impact target
+      const slashR = 11 + t * 14;
+      ctx.strokeStyle = '#F0ABFC';
+      ctx.lineWidth = 2.8 * (1 - t * 0.45);
+      ctx.beginPath();
+      ctx.moveTo(fx.toX - slashR, fx.toY - slashR * 0.72);
+      ctx.lineTo(fx.toX + slashR, fx.toY + slashR * 0.72);
+      ctx.moveTo(fx.toX + slashR * 0.85, fx.toY - slashR * 0.85);
+      ctx.lineTo(fx.toX - slashR * 0.85, fx.toY + slashR * 0.85);
+      ctx.stroke();
     } else {
-      const r = 12 + t * 34;
+      // Area damage: crisp golden shockwave transfer line + concentric splash wave at target
+      const dist = Math.hypot(fx.toX - fx.fromX, fx.toY - fx.fromY);
+      if (dist > 14) {
+        ctx.globalAlpha = alpha * 0.52;
+        ctx.strokeStyle = '#F59E0B';
+        ctx.lineWidth = 2.4 * (1 - t * 0.4);
+        ctx.setLineDash([6, 5]);
+        ctx.beginPath();
+        ctx.moveTo(fx.fromX, fx.fromY);
+        ctx.lineTo(fx.toX, fx.toY);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
+
+      const r = 12 + t * 38;
+      ctx.globalAlpha = alpha * 0.9;
       ctx.strokeStyle = '#FBBF24';
-      ctx.lineWidth = 3 * (1 - t * 0.5);
+      ctx.lineWidth = 3.4 * (1 - t * 0.45);
       ctx.beginPath();
       ctx.arc(fx.toX, fx.toY, r, 0, Math.PI * 2);
+      ctx.stroke();
+
+      ctx.globalAlpha = alpha * 0.65;
+      ctx.strokeStyle = '#FEF3C7';
+      ctx.lineWidth = 1.8 * (1 - t * 0.4);
+      ctx.beginPath();
+      ctx.arc(fx.toX, fx.toY, r * 0.62, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+  }
+  ctx.restore();
+}
+
+/**
+ * Renders localized flat-vector manual tap impact slashes & rings at the exact tap coordinate,
+ * keeping player direct taps visually unmistakable from Hero auto-attack comets and Helper beams.
+ */
+function drawManualTapImpacts(
+  ctx: CanvasRenderingContext2D,
+  pool: ManualTapImpactPool,
+  perfProfile: PerformanceProfileSpec
+): void {
+  const slots = pool.slots;
+  const scaleFactor = Math.max(0.75, perfProfile.particleScale);
+  ctx.save();
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+
+  for (let i = 0; i < slots.length; i++) {
+    const s = slots[i];
+    if (!s.active) continue;
+    const t = Math.max(0, Math.min(1, s.age / Math.max(0.05, s.duration)));
+    const remain = 1 - t;
+    if (remain <= 0.04) continue;
+    const easeOut = 1 - remain * remain;
+    const r = (10 + easeOut * (s.isCrit ? 34 : s.isBossHit ? 30 : 24)) * s.scale * scaleFactor;
+
+    ctx.save();
+    ctx.translate(s.x, s.y);
+
+    // Crisp outer contact arc (never fills over the ghost face)
+    const primaryColor = s.isCrit
+      ? '#FEF08A'
+      : s.isDoubleStrike
+      ? '#F0ABFC'
+      : s.isBossHit
+      ? '#F4DBC5'
+      : '#67E8F9';
+    const accentStroke = s.isCrit ? '#92400E' : '#31364C';
+
+    ctx.globalAlpha = remain * 0.88;
+    ctx.strokeStyle = accentStroke;
+    ctx.lineWidth = (s.isCrit ? 4.8 : 3.6) * (0.45 + remain * 0.55);
+    ctx.beginPath();
+    ctx.arc(0, 0, r, s.angle, s.angle + Math.PI * 1.45);
+    ctx.stroke();
+
+    ctx.strokeStyle = primaryColor;
+    ctx.lineWidth = (s.isCrit ? 3.0 : 2.2) * (0.45 + remain * 0.55);
+    ctx.beginPath();
+    ctx.arc(0, 0, r, s.angle, s.angle + Math.PI * 1.45);
+    ctx.stroke();
+
+    // Crisp directional impact ticks radiating outward (scales cleanly with Crit & Combo tier)
+    const comboBonusRays = !s.isCrit && s.comboTier >= 4 ? 2 : !s.isCrit && s.comboTier >= 2 ? 1 : 0;
+    const rayCount = (s.isCrit ? 6 : s.isDoubleStrike ? 4 : 3) + comboBonusRays;
+    const innerR = r * 0.58;
+    const outerR = r * (s.isCrit ? 1.24 : s.comboTier >= 4 ? 1.16 : 1.08);
+    ctx.strokeStyle = primaryColor;
+    ctx.lineWidth = (s.isCrit ? 2.6 : 1.9) * remain;
+    for (let k = 0; k < rayCount; k++) {
+      const a = s.angle + (k * Math.PI * 2) / rayCount;
+      ctx.beginPath();
+      ctx.moveTo(Math.cos(a) * innerR, Math.sin(a) * innerR);
+      ctx.lineTo(Math.cos(a) * outerR, Math.sin(a) * outerR);
+      ctx.stroke();
+    }
+
+    // Subtle progressive Combo counter-arc (X2 teal, X3 lavender, X4-X5 gold — open arc, never covers face)
+    if (s.comboTier >= 2 && perfProfile.enableSecondaryRipples) {
+      const comboAccent =
+        s.comboTier >= 4 ? '#FDE047' : s.comboTier === 3 ? '#D8B4FE' : '#5EEAD4';
+      ctx.globalAlpha = remain * (s.comboTier >= 4 ? 0.74 : 0.56);
+      ctx.strokeStyle = comboAccent;
+      ctx.lineWidth = (s.comboTier >= 4 ? 2.4 : 1.8) * (0.45 + remain * 0.55);
+      ctx.beginPath();
+      ctx.arc(0, 0, r * 1.14, s.angle + Math.PI * 1.55, s.angle + Math.PI * 2.15);
+      ctx.stroke();
+    }
+
+    ctx.restore();
+  }
+  ctx.restore();
+}
+
+/**
+ * Renders staggered flat-matte shockwave rings & radial golden crests during Boss defeat
+ * (strictly visual during the existing 1.45s Boss defeat timer, zero gameplay delay).
+ */
+function drawBossDefeatCelebration(
+  ctx: CanvasRenderingContext2D,
+  state: GameState,
+  c: PaletteColors,
+  perfProfile: PerformanceProfileSpec
+): void {
+  const choreo = computeBossDefeatChoreography(state.bossDefeatTimer);
+  if (!choreo.active) return;
+
+  // Locate defeated Boss position or fall back to center swamp waterline
+  let cx = state.width * 0.5;
+  let cy = state.height * Math.min(0.68, state.swampHorizonRatio + 0.16);
+  for (let i = 0; i < state.ghosts.length; i++) {
+    const g = state.ghosts[i];
+    if (g.isBoss) {
+      const sp = state.spawnPoints.find((s) => s.id === g.spawnId);
+      if (sp) {
+        cx = sp.x + (g.dodgeOffsetX ?? 0);
+        cy = sp.y - 36 * sp.scale;
+      }
+      break;
+    }
+  }
+
+  const baseR = Math.min(state.width, state.height) * 0.18;
+  const rings: ReadonlyArray<readonly [number, string, number]> = [
+    [choreo.shockwave1Progress, '#FEF08A', 4.2],
+    [choreo.shockwave2Progress, c.cream, 3.2],
+    [choreo.shockwave3Progress, c.dark, 2.6],
+  ];
+
+  ctx.save();
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+
+  for (let rIdx = 0; rIdx < rings.length; rIdx++) {
+    const [rp, color, lw] = rings[rIdx];
+    if (rp <= 0.01 || rp >= 0.99) continue;
+    const remain = 1 - rp;
+    const ease = 1 - remain * remain;
+    const rx = baseR * (0.45 + ease * (1.55 + rIdx * 0.35));
+    const ry = rx * 0.38;
+    ctx.globalAlpha = remain * 0.82;
+    ctx.strokeStyle = color;
+    ctx.lineWidth = Math.max(1.4, lw * remain);
+    ctx.beginPath();
+    ctx.ellipse(cx, cy + 16, rx, ry, 0, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+
+  // Crisp flat-vector radial golden diamond crests (reduced cleanly on Eco)
+  if (choreo.crestAlpha > 0.04) {
+    const crestCount = perfProfile.particleScale <= 0.55 ? 4 : 8;
+    const dist = baseR * choreo.crestRadiusScale;
+    const dia = Math.max(3.5, 7.5 * (1 - choreo.progress * 0.55));
+    ctx.globalAlpha = choreo.crestAlpha;
+    for (let k = 0; k < crestCount; k++) {
+      const a = (k / crestCount) * Math.PI * 2 + choreo.progress * 0.85;
+      const px = cx + Math.cos(a) * dist;
+      const py = cy + Math.sin(a) * dist * 0.58;
+      ctx.fillStyle = k % 2 === 0 ? '#FEF08A' : c.cream;
+      ctx.strokeStyle = c.dark;
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(px, py - dia);
+      ctx.lineTo(px + dia * 0.65, py);
+      ctx.lineTo(px, py + dia);
+      ctx.lineTo(px - dia * 0.65, py);
+      ctx.closePath();
+      ctx.fill();
       ctx.stroke();
     }
   }
@@ -592,7 +1001,9 @@ function drawInWorldBossHealthBar(
   nowSeconds: number,
   c: PaletteColors,
   spawnById: ReadonlyMap<number, SpawnPoint>,
-  surfaceById: ReadonlyMap<number, PoolSurfaceState>
+  surfaceById: ReadonlyMap<number, PoolSurfaceState>,
+  hpLagTracker?: HpBarLagTracker,
+  dt = 0.016
 ): void {
   let bossGhost: GhostEntity | undefined;
   for (let i = 0; i < state.ghosts.length; i++) {
@@ -660,8 +1071,17 @@ function drawInWorldBossHealthBar(
     Math.min(state.width - panelW - 12, (contourMinX + contourMaxX) * 0.5 - panelW * 0.5 + hitJoltX)
   );
 
-  const hpRatio = Math.max(0, Math.min(1, boss.hp / Math.max(1, boss.maxHp)));
-  const isFlashing = boss.hitBarFlash > 0.04;
+  const lagSample = hpLagTracker
+    ? hpLagTracker.sample(bossGhost.id, boss.hp, boss.maxHp, dt)
+    : {
+        liveRatio: Math.max(0, Math.min(1, boss.hp / Math.max(1, boss.maxHp))),
+        lagRatio: Math.max(0, Math.min(1, boss.hp / Math.max(1, boss.maxHp))),
+        hitFlash: 0,
+      };
+  const hpRatio = lagSample.liveRatio;
+  const lagRatio = lagSample.lagRatio;
+  const isFlashing = boss.hitBarFlash > 0.04 || lagSample.hitFlash > 0.04;
+  const lowHpPulse = hpRatio <= 0.25 ? 0.5 + 0.5 * Math.sin(nowSeconds * 8.5) : 0;
 
   ctx.save();
   ctx.globalAlpha = barAlpha;
@@ -674,35 +1094,74 @@ function drawInWorldBossHealthBar(
   drawRoundedRectPath(ctx, panelX, panelY, panelW, panelH, 10);
   ctx.fillStyle = c.dark;
   ctx.fill();
-  ctx.strokeStyle = isFlashing ? c.light : c.cream;
+  ctx.strokeStyle = isFlashing || lowHpPulse > 0.65 ? c.light : c.cream;
   ctx.lineWidth = isFlashing ? 2.6 : 2.0;
   ctx.stroke();
 
-  // Header row: Boss Name (left) + Exact HP readout "10/10" (right)
+  // Header row: Crisp flat-vector Royal Crown + Boss Name (left) + Formatted HP readout (right)
   const textY = panelY + padY + headerH * 0.5;
+  const crownX = panelX + padX;
+  const crownW = isMobile ? 11 : 12;
+  const crownH = isMobile ? 8 : 9;
+  const crownTop = textY - crownH * 0.5;
+  ctx.fillStyle = '#FACC15';
+  ctx.strokeStyle = c.dark;
+  ctx.lineWidth = 1.2;
+  ctx.beginPath();
+  ctx.moveTo(crownX, crownTop + crownH);
+  ctx.lineTo(crownX, crownTop + crownH * 0.28);
+  ctx.lineTo(crownX + crownW * 0.28, crownTop + crownH * 0.56);
+  ctx.lineTo(crownX + crownW * 0.5, crownTop);
+  ctx.lineTo(crownX + crownW * 0.72, crownTop + crownH * 0.56);
+  ctx.lineTo(crownX + crownW, crownTop + crownH * 0.28);
+  ctx.lineTo(crownX + crownW, crownTop + crownH);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  const nameOffsetX = crownW + 5;
+  const hpLabel = `${formatCompactHp(boss.hp)}/${formatCompactHp(boss.maxHp)}`;
+  const hpMaxW = Math.max(60, Math.round(barW * 0.44));
+  const nameMaxW = Math.max(66, barW - hpMaxW - nameOffsetX - 6);
   ctx.textBaseline = 'middle';
-  ctx.font = `700 ${isMobile ? 11 : 12}px "Space Grotesk", sans-serif`;
+  ctx.font = `700 ${isMobile ? 11 : 12}px "Fredoka", "Nunito", sans-serif`;
   ctx.textAlign = 'left';
   ctx.fillStyle = c.cream;
-  ctx.fillText(boss.name.toUpperCase(), panelX + padX, textY);
+  ctx.fillText(boss.name.toUpperCase(), panelX + padX + nameOffsetX, textY, nameMaxW);
 
   ctx.font = `700 ${isMobile ? 11 : 12}px "JetBrains Mono", ui-monospace, monospace`;
   ctx.textAlign = 'right';
-  ctx.fillStyle = c.light;
-  ctx.fillText(`${boss.hp}/${boss.maxHp}`, panelX + panelW - padX, textY);
+  ctx.fillStyle = isFlashing ? '#FFFFFF' : c.light;
+  ctx.fillText(hpLabel, panelX + panelW - padX, textY, hpMaxW);
 
-  // Health bar track (#5A4E4E) & solid matte fill (#F4DBC5, flashing #CED0DC on hit)
+  // Health bar track (#5A4E4E), smooth delayed trailing damage drain, and solid matte fill (#F4DBC5)
   const trackX = panelX + padX;
   const trackY = panelY + padY + headerH + 4;
   drawRoundedRectPath(ctx, trackX, trackY, barW, barH, 6);
   ctx.fillStyle = c.background;
   ctx.fill();
 
+  const lagW = Math.round(barW * lagRatio);
   const fillW = Math.round(barW * hpRatio);
+  if (lagW > fillW + 1) {
+    drawRoundedRectPath(ctx, trackX, trackY, lagW, barH, 6);
+    ctx.fillStyle = c.light;
+    ctx.globalAlpha = barAlpha * 0.65;
+    ctx.fill();
+    ctx.globalAlpha = barAlpha;
+  }
+
   if (fillW > 2) {
     drawRoundedRectPath(ctx, trackX, trackY, fillW, barH, 6);
     ctx.fillStyle = isFlashing ? c.light : c.cream;
     ctx.fill();
+
+    // Subtle crisp top highlight band inside Boss HP fill
+    if (fillW > 8) {
+      drawRoundedRectPath(ctx, trackX + 2, trackY + 1.5, fillW - 4, Math.max(2, barH * 0.24), 3);
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.28)';
+      ctx.fill();
+    }
   }
 
   // Subtle segment ticks (every 1 HP if <= 25, every 5 HP for 50-HP Boss, 10 clean segments for 100+ HP Boss)
@@ -807,7 +1266,9 @@ function drawMultiHitGhostPips(
   nowSeconds: number,
   _c: PaletteColors,
   spawnById: ReadonlyMap<number, SpawnPoint>,
-  surfaceById: ReadonlyMap<number, PoolSurfaceState>
+  surfaceById: ReadonlyMap<number, PoolSurfaceState>,
+  hpLagTracker?: HpBarLagTracker,
+  dt = 0.016
 ): void {
   if (state.phase !== 'playing') return;
 
@@ -870,9 +1331,19 @@ function drawMultiHitGhostPips(
       const rightEdgePad = isMobile ? 52 : 12;
       const barX = Math.max(8, Math.min(state.width - barW - rightEdgePad, centerX - barW * 0.5));
       const minTopY = isMobile ? 96 : 86;
-      const barY = Math.max(minTopY, Math.min(state.height - 96, minY - barH - 8));
-      const hpRatio = clamp01(liveHp / Math.max(1, maxHp));
-      const fillColor = isFlashing
+      const maxBottomY = isMobile ? state.height - 122 : state.height - 112;
+      const barY = Math.max(minTopY, Math.min(maxBottomY, minY - barH - 8));
+      const lagSample = hpLagTracker
+        ? hpLagTracker.sample(ghost.id, liveHp, maxHp, dt)
+        : {
+            liveRatio: clamp01(liveHp / Math.max(1, maxHp)),
+            lagRatio: clamp01(liveHp / Math.max(1, maxHp)),
+            hitFlash: 0,
+          };
+      const hpRatio = lagSample.liveRatio;
+      const lagRatio = lagSample.lagRatio;
+      const barFlashing = isFlashing || lagSample.hitFlash > 0.04;
+      const fillColor = barFlashing
         ? '#F8FAFC'
         : hpRatio > 0.55
         ? '#34D399'
@@ -893,30 +1364,43 @@ function drawMultiHitGhostPips(
       ctx.fillStyle = '#2B1C3D';
       ctx.fill();
 
-      // Live HP fill
+      // Smooth delayed trailing damage-drain bar
+      const lagW = Math.round(barW * lagRatio);
       const fillW = Math.max(hpRatio > 0 ? 2 : 0, Math.round(barW * hpRatio));
+      if (lagW > fillW + 1) {
+        drawRoundedRectPath(ctx, barX, barY, lagW, barH, 3);
+        ctx.fillStyle = 'rgba(254, 240, 138, 0.72)';
+        ctx.fill();
+      }
+
+      // Live HP fill + crisp subtle top sheen
       if (fillW > 0) {
         drawRoundedRectPath(ctx, barX, barY, fillW, barH, 3);
         ctx.fillStyle = fillColor;
         ctx.fill();
+        if (fillW > 5) {
+          drawRoundedRectPath(ctx, barX + 1, barY + 1, fillW - 2, Math.max(1.5, barH * 0.26), 2);
+          ctx.fillStyle = 'rgba(255, 255, 255, 0.26)';
+          ctx.fill();
+        }
       }
 
       // Crisp border
       drawRoundedRectPath(ctx, barX, barY, barW, barH, 3);
-      ctx.strokeStyle = isFlashing ? '#FEF08A' : 'rgba(231, 188, 92, 0.85)';
+      ctx.strokeStyle = barFlashing ? '#FEF08A' : 'rgba(231, 188, 92, 0.85)';
       ctx.lineWidth = 1.25;
       ctx.stroke();
 
-      // Compact numeric HP readout right above bar (e.g. "8/10")
+      // Compact numeric HP readout right above bar (e.g. "8/10" or "2.450/4.200")
       ctx.font = `800 ${isMobile ? 9.5 : 10.5}px "JetBrains Mono", ui-monospace, monospace`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'bottom';
       ctx.lineWidth = 3;
       ctx.lineJoin = 'round';
       ctx.strokeStyle = '#140B24';
-      const labelText = `${liveHp}/${maxHp}`;
+      const labelText = `${formatCompactHp(liveHp)}/${formatCompactHp(maxHp)}`;
       ctx.strokeText(labelText, barX + barW * 0.5, barY - 2.5);
-      ctx.fillStyle = isFlashing ? '#FEF08A' : '#FFF7E2';
+      ctx.fillStyle = barFlashing ? '#FEF08A' : '#FFF7E2';
       ctx.fillText(labelText, barX + barW * 0.5, barY - 2.5);
 
       ctx.restore();
@@ -981,18 +1465,21 @@ function drawMultiHitGhostPips(
     ctx.strokeStyle = 'rgba(255, 242, 184, 0.52)';
     ctx.stroke();
 
-    // Crisp centered remaining tap count ONLY (zero extra words)
-    const digitScale = badge.label.length >= 3 ? 0.86 : badge.label.length === 2 ? 1.0 : 1.18;
-    const fontSize = Math.round(r * digitScale);
+    // Crisp centered remaining HP readout (scales cleanly for 1 to 6+ digits under 2x HP)
+    const digitLen = badge.label.length;
+    const digitScale =
+      digitLen >= 5 ? 0.56 : digitLen === 4 ? 0.68 : digitLen === 3 ? 0.82 : digitLen === 2 ? 1.0 : 1.18;
+    const fontSize = Math.max(8, Math.round(r * digitScale));
+    const maxLabelWidth = Math.max(12, innerR * 1.72);
     ctx.font = `900 ${fontSize}px system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.lineWidth = 2.6;
+    ctx.lineWidth = digitLen >= 4 ? 2.0 : 2.6;
     ctx.strokeStyle = '#1E0A04';
     ctx.lineJoin = 'round';
-    ctx.strokeText(badge.label, 0, 0.8);
+    ctx.strokeText(badge.label, 0, 0.8, maxLabelWidth);
     ctx.fillStyle = isFlashing ? '#FFFFFF' : '#FFF4C2';
-    ctx.fillText(badge.label, 0, 0.8);
+    ctx.fillText(badge.label, 0, 0.8, maxLabelWidth);
 
     ctx.restore();
   }
@@ -1258,14 +1745,29 @@ function drawLivingSwampBasin(
   ctx.fillStyle = cachedSwampGrad;
   ctx.fill();
 
-  // Pass 1b: Subtle light surface rim highlight tucked right inside the deformed top edge
+  // Pass 1b: Subtle flat-matte depth bands inside the swamp mass to reinforce far/mid/near perspective
+  const basinH = Math.max(1, height - horizonY);
+  const band1Y = Math.max(horizonY + 52, horizonY + basinH * 0.58);
+  const band2Y = Math.max(band1Y + 12, horizonY + basinH * 0.82);
+  ctx.fillStyle = '#4F624E';
+  if (band1Y < height) {
+    ctx.globalAlpha = 0.14;
+    ctx.fillRect(0, band1Y, width, height - band1Y);
+  }
+  if (band2Y < height) {
+    ctx.globalAlpha = 0.12;
+    ctx.fillRect(0, band2Y, width, height - band2Y);
+  }
+  ctx.globalAlpha = 1;
+
+  // Pass 1c: Subtle light surface rim highlight tucked right inside the deformed top edge
   // (y + 4.5 with 3.2px stroke sits strictly inside the filled swamp beneath the 4.6px top contour,
   // avoiding a redundant 64-segment quadratic clip path every frame!)
   ctx.save();
   ctx.translate(0, 4.5);
   traceCachedSwampTopLine(ctx, topEdgeCount);
   ctx.strokeStyle = highlightColor;
-  ctx.globalAlpha = 0.42;
+  ctx.globalAlpha = 0.46;
   ctx.lineWidth = 3.2;
   ctx.lineCap = 'butt';
   ctx.lineJoin = 'round';
@@ -1283,13 +1785,17 @@ function drawLivingSwampBasin(
   ctx.restore();
 }
 
-// Pre-allocated zero-GC scratch buffers for 2D interior tapered flat-vector wave ribbons
+// Pre-allocated zero-GC scratch buffers for 2D interior tapered flat-vector wave ribbons & approaching wakes
 const WAVE_PTS_X = new Float32Array(SWAMP_WAVE_SEGMENTS + 2);
 const WAVE_PTS_Y = new Float32Array(SWAMP_WAVE_SEGMENTS + 2);
 const WAVE_TOP_X = new Float32Array(SWAMP_WAVE_SEGMENTS + 2);
 const WAVE_TOP_Y = new Float32Array(SWAMP_WAVE_SEGMENTS + 2);
 const WAVE_BOT_X = new Float32Array(SWAMP_WAVE_SEGMENTS + 2);
 const WAVE_BOT_Y = new Float32Array(SWAMP_WAVE_SEGMENTS + 2);
+const WAKE_LX = new Float32Array(8);
+const WAKE_LY = new Float32Array(8);
+const WAKE_RX = new Float32Array(8);
+const WAKE_RY = new Float32Array(8);
 
 /**
  * Renders all living-swamp surface details and morphing ghosts cleanly:
@@ -1617,10 +2123,6 @@ function drawApproachingSwampWakes(
         const endY = curY + dirY * segLen;
 
         const wakeSteps = 7;
-        const lx: number[] = [];
-        const ly: number[] = [];
-        const rx: number[] = [];
-        const ry: number[] = [];
         for (let st = 0; st <= wakeSteps; st++) {
           const t = st / wakeSteps;
           const omt = 1 - t;
@@ -1632,19 +2134,19 @@ function drawApproachingSwampWakes(
           const nx = -dy / len;
           const ny = dx / len;
           const halfW = startW * (1 - t) * (1 - t * 0.35) * 0.5;
-          lx.push(px + nx * halfW);
-          ly.push(py + ny * halfW);
-          rx.push(px - nx * halfW);
-          ry.push(py - ny * halfW);
+          WAKE_LX[st] = px + nx * halfW;
+          WAKE_LY[st] = py + ny * halfW;
+          WAKE_RX[st] = px - nx * halfW;
+          WAKE_RY[st] = py - ny * halfW;
         }
 
         ctx.beginPath();
-        ctx.moveTo(lx[0], ly[0]);
+        ctx.moveTo(WAKE_LX[0], WAKE_LY[0]);
         for (let st = 1; st <= wakeSteps; st++) {
-          ctx.lineTo(lx[st], ly[st]);
+          ctx.lineTo(WAKE_LX[st], WAKE_LY[st]);
         }
         for (let st = wakeSteps; st >= 0; st--) {
-          ctx.lineTo(rx[st], ry[st]);
+          ctx.lineTo(WAKE_RX[st], WAKE_RY[st]);
         }
         ctx.closePath();
         ctx.fill();
@@ -1761,6 +2263,22 @@ function drawSurfaceKillSplash(
     ctx.closePath();
     ctx.fillStyle = c.swampSurface;
     ctx.fill();
+
+    // Crisp flat-matte swamp droplet flicking cleanly off the plume apex
+    if (archProgress > 0.14 && archProgress < 0.88) {
+      const dropLift = Math.sin(archProgress * Math.PI) * 10 * scale;
+      const dropX = tipX + dir * (3 + archProgress * 7) * scale;
+      const dropY = tipY - dropLift;
+      const dropR = Math.max(1.8, (3.2 - archProgress * 1.4) * scale);
+      ctx.globalAlpha = Math.max(0.18, 1 - archProgress * 0.82);
+      ctx.fillStyle = c.swampSurface;
+      ctx.strokeStyle = c.ghostEdge;
+      ctx.lineWidth = Math.max(1.2, 1.8 * scale);
+      ctx.beginPath();
+      ctx.arc(dropX, dropY, dropR, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
   }
 
   ctx.restore();
@@ -2070,6 +2588,19 @@ function drawHelperAttackBeams(ctx: CanvasRenderingContext2D, state: GameState):
     ctx.save();
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
+
+    // Crisp origin launch flash so the player immediately sees the Helper firing toward the target
+    if (progress < 0.28) {
+      const launchP = progress / 0.28;
+      ctx.save();
+      ctx.globalAlpha = (1 - launchP) * 0.78;
+      ctx.strokeStyle = theme.secondaryColor;
+      ctx.lineWidth = 2.4 * (1 - launchP * 0.45);
+      ctx.beginPath();
+      ctx.arc(fx.fromX, fx.fromY, 5 + launchP * 14, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
 
     if (style === 'spores') {
       // Mantar Hayalet: drifting red-capped mushroom spore trail + floating spore puff cloud

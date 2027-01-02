@@ -181,16 +181,16 @@ test('2. Level 6 shows "Seviye 6 – Tüm Hayaletler" with all 5 early ghosts; L
   }
 });
 
-test('3. Level 10 shows special "BOSS! – Nadir Hayalet" intro with original sprite, 50 HP, 50 taps, and +1 escaped ghost attack rule', () => {
+test('3. Level 10 shows special "BOSS! – Nadir Hayalet" intro with original sprite, Clicker RPG Boss HP, and +1 escaped ghost attack rule', () => {
   const rng = makeSeededRng(303);
   const state = createInitialState(1280, 720, 0, 'normal');
 
   startGame(state, rng, 10, 'normal');
   const snap10 = getHudSnapshot(state);
-  const bossCfg = getBossConfig(10);
+  const bossCfg = getBossConfig(10, 'normal');
 
   assert.equal(bossCfg.kind, 'rare');
-  assert.equal(bossCfg.maxHp, 50);
+  assert.equal(bossCfg.maxHp, 966);
 
   assert.ok(snap10.levelIntro);
   assert.equal(snap10.levelIntro.variant, 'boss_intro');
@@ -199,10 +199,10 @@ test('3. Level 10 shows special "BOSS! – Nadir Hayalet" intro with original sp
   assert.equal(snap10.levelIntro.title, 'BOSS! – Nadir Hayalet');
   assert.equal(
     snap10.levelIntro.message,
-    'Büyük karşılaşma başladı! Nadir Hayalet tam 50 dokunuşta yok olur. Her saldırısı 1 hayaletin kaçması kadar tehlikelidir. Saldırılarını durdurun, yoksa kaçan hayalet sayınız artar. Bu sefer şaka yapmıyor!'
+    `Büyük karşılaşma başladı! Nadir Hayalet tam ${bossCfg.maxHp} dokunuşta yok olur. Her saldırısı 1 hayaletin kaçması kadar tehlikelidir. Saldırılarını durdurun, yoksa kaçan hayalet sayınız artar. Bu sefer şaka yapmıyor!`
   );
-  assert.equal(snap10.levelIntro.bossHp, 50);
-  assert.equal(snap10.levelIntro.requiredHits, 50);
+  assert.equal(snap10.levelIntro.bossHp, bossCfg.maxHp);
+  assert.equal(snap10.levelIntro.requiredHits, bossCfg.maxHp);
   assert.ok(snap10.levelIntro.bossAttackWarning?.includes('+1'));
   assert.equal(state.levelIntroTimer, BOSS_INTRO_DURATION);
 
@@ -210,7 +210,7 @@ test('3. Level 10 shows special "BOSS! – Nadir Hayalet" intro with original sp
   dismissNewGhostUnlock(state);
   assert.equal(getHudSnapshot(state).levelIntro, null);
   assert.equal(state.phase, 'playing');
-  assert.equal(getHudSnapshot(state).boss?.hp, 50);
+  assert.equal(getHudSnapshot(state).boss?.hp, bossCfg.maxHp);
 });
 
 test('4. Balanced two-way ghost mirror selector keeps ~50% normal / ~50% mirrored and enforces max streak <= 3', () => {
@@ -392,12 +392,14 @@ test('7. Level 10 Boss: each attack increments shared missedCount by strictly +1
   state.runXp = 500;
   const bossGhost = state.ghosts.find((g) => g.isBoss && g.boss);
   assert.ok(bossGhost && bossGhost.boss);
-  assert.equal(bossGhost.boss.maxHp, 50);
+  const expectedBossHp = getBossConfig(10, 'master').maxHp;
+  assert.equal(bossGhost.boss.maxHp, expectedBossHp);
 
   // Force Boss into windup and step fine 0.02s ticks through an ENTIRE strike + recover cycle
   assert.equal(advanceAdminBossToLowerBoundary(state), true);
   let attacksReported = 0;
   for (let step = 0; step < 90; step++) {
+    state.heroAutoAttack.timer = -999;
     const ev = stepGame(state, 0.02, rng);
     if (ev.bossAttacked) attacksReported += 1;
     if (bossGhost.boss.attackPhase === 'idle') break;
@@ -407,13 +409,14 @@ test('7. Level 10 Boss: each attack increments shared missedCount by strictly +1
   assert.equal(state.missedCount, 1, 'Single Boss attack must increment shared missedCount by exact 1');
   assert.equal(state.streak, 0, 'Boss attack must reset combo streak');
   assert.equal(state.runXp, 500, 'Boss attack must grant 0 EXP');
-  assert.equal(bossGhost.boss.hp, 50, 'Boss attack must NOT change Boss HP');
+  assert.equal(bossGhost.boss.hp, expectedBossHp, 'Boss attack must NOT change Boss HP');
 
   // Verify reaching final life's escaped-ghost quota triggers existing Game Over cleanly
   state.lives = 1;
   state.missedCount = state.maxEscapedGhosts - 1; // 9 / 10 on Usta
   assert.equal(advanceAdminBossToLowerBoundary(state), true);
   for (let step = 0; step < 90; step++) {
+    state.heroAutoAttack.timer = -999;
     stepGame(state, 0.02, rng);
     if (state.phase === 'gameover') break;
   }
@@ -457,10 +460,12 @@ test('8. Continuous real gameplay progression Level 1->2->3->4->5->6->7->8->9->1
   const advanceOneLevelByRealCatch = (expectedNextLevel: number) => {
     // Finish any active level transition window so tapping is enabled
     while (state.levelTransitionTimer > 0) {
+      state.heroAutoAttack.timer = -999;
       stepGame(state, 0.04, rng);
     }
-    // Position levelXp 1 EXP below the exact threshold so the next genuine ghost catch levels up cleanly
-    state.levelXp = Math.max(0, state.levelRequiredXp - 1);
+    // Position levelCaught 1 kill below the 10-kill threshold so the next genuine ghost catch levels up cleanly
+    state.levelCaught = Math.max(0, state.levelKillTarget - 1);
+    state.heroAutoAttack.timer = -999;
     const live = advanceUntilVisibleGhost(state, rng);
     assert.ok(live, `Expected a tappable ghost to spawn before advancing to Level ${expectedNextLevel}`);
     const sp = state.spawnPoints.find((s) => s.id === live.spawnId)!;
@@ -538,8 +543,8 @@ test('8. Continuous real gameplay progression Level 1->2->3->4->5->6->7->8->9->1
   assertNotice(9, null, null);
   advanceOneLevelByRealCatch(10);
   assertNotice(10, 'level-10-boss-rare', 'boss_intro', 'BOSS! – Nadir Hayalet');
-  assert.equal(getHudSnapshot(state).levelIntro?.bossHp, 50);
-  assert.equal(getHudSnapshot(state).levelIntro?.requiredHits, 50);
+  assert.equal(getHudSnapshot(state).levelIntro?.bossHp, getBossConfig(10, 'normal').maxHp);
+  assert.equal(getHudSnapshot(state).levelIntro?.requiredHits, getBossConfig(10, 'normal').maxHp);
 
   // Let Level 10 transition finish & Boss spawn — Boss intro must NOT be overwritten
   for (let i = 0; i < 32; i++) {

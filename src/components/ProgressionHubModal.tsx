@@ -441,6 +441,33 @@ export function ProgressionHubModal({
   }, [open]);
 
   useEffect(() => {
+    if (!open) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      if (chestAnimStage === 'shaking') return;
+      if (chestAnimStage === 'revealed') {
+        e.preventDefault();
+        chestOpenLockRef.current = false;
+        setChestAnimStage('idle');
+        setOpeningChestType(null);
+        setLastOutcome(null);
+        setLastBulkOutcome(null);
+        setLastPremiumReveal(null);
+        return;
+      }
+      if (selectedCollectionEntry) {
+        e.preventDefault();
+        setSelectedCollectionEntry(null);
+        return;
+      }
+      e.preventDefault();
+      onClose();
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [open, chestAnimStage, selectedCollectionEntry, onClose]);
+
+  useEffect(() => {
     return () => {
       if (noticeTimerRef.current !== null) window.clearTimeout(noticeTimerRef.current);
       if (chestTimerRef.current !== null) window.clearTimeout(chestTimerRef.current);
@@ -624,7 +651,7 @@ export function ProgressionHubModal({
             />
 
             <div className="text-center min-w-0 flex-1">
-              <h2 className="font-display text-[13.5px] sm:text-lg font-extrabold tracking-normal sm:tracking-wide text-[#FDE68A] drop-shadow-[0_2px_4px_rgba(0,0,0,0.8)] whitespace-nowrap">
+              <h2 className="font-display text-[12px] min-[390px]:text-[13.5px] sm:text-lg font-extrabold tracking-normal sm:tracking-wide text-[#FDE68A] drop-shadow-[0_2px_4px_rgba(0,0,0,0.8)] truncate">
                 {effectiveSingleSection === 'collection'
                   ? 'PROFİL HAYALET KOLEKSİYONU'
                   : effectiveSingleSection === 'quests'
@@ -716,10 +743,10 @@ export function ProgressionHubModal({
                     aria-selected={isActive}
                     data-testid={`progression-tab-${tab.id}`}
                     onClick={() => setActiveTab(tab.id)}
-                    className="w-full !min-w-0 !h-[42px]"
-                    textClassName="flex-col !gap-0.5 !px-0.5 !text-[8.5px] sm:!text-[10.5px]"
+                    className="w-full !min-w-0 !h-[46px] sm:!h-[48px]"
+                    textClassName="flex-col !gap-[2px] !px-1 !pb-1 max-w-full overflow-hidden !text-[7.5px] min-[390px]:!text-[8.5px] sm:!text-[10.5px]"
                   >
-                    <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                    <Icon className="h-3 w-3 sm:h-3.5 sm:w-3.5 shrink-0" aria-hidden="true" />
                     <span className="truncate max-w-full">{tab.label}</span>
                     {tab.badge > 0 && (
                       <span className="absolute -right-0.5 -top-0.5 flex h-4 min-w-[16px] items-center justify-center rounded-full border border-[#26160C] bg-[#EF4444] px-1 font-mono-num text-[9px] font-black text-white">

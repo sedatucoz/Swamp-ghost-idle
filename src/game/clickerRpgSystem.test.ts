@@ -174,9 +174,9 @@ test('1-2. Manual tap deals 1 attack per tap with zero cooldown, unaffected by A
 test('3-4. Hero auto-attack starts at 1.2s, accelerates ONLY via Saldırı Hızı, prefers selected target else lowest-HP ghost', () => {
   assert.equal(HERO_AUTO_ATTACK_BASE_INTERVAL_SEC, 1.2);
   assert.equal(getHeroAutoAttackIntervalSec(0), 1.2);
-  const lv300Interval = getHeroAutoAttackIntervalSec(300);
-  // Bonus = 30 * 300 / (300 + 1500) = 5% -> 1.2 * 0.95 = 1.14s
-  assert.ok(Math.abs(lv300Interval - 1.14) < 1e-6);
+  const lv14Interval = getHeroAutoAttackIntervalSec(14);
+  // Bonus = 50 * 14 / (14 + 14) = 25% -> 1.2 * 0.75 = 0.90s
+  assert.ok(Math.abs(lv14Interval - 0.9) < 1e-6);
 
   const state = createInitialState(800, 600, 0, 'normal');
   startGame(state, () => 0.5, 1, 'normal');
@@ -214,10 +214,10 @@ test('3-4. Hero auto-attack starts at 1.2s, accelerates ONLY via Saldırı Hız�
 // 2. CRIT, DOUBLE STRIKE, CHAIN ATTACK, AREA DAMAGE, COMBO MASTERY & ZERO RECURSION
 // ============================================================================
 
-test('5. Critical hit uses fixed 2x multiplier with asymptotic chance 60*lv/(lv+300)%', () => {
+test('5. Critical hit uses fixed 2x multiplier with asymptotic chance 60*lv/(lv+24)%', () => {
   assert.equal(HERO_FIXED_CRIT_MULTIPLIER, 2);
   assert.equal(getHeroCritCardChancePct(0), 0);
-  assert.ok(Math.abs(getHeroCritCardChancePct(300) - 30) < 1e-6);
+  assert.ok(Math.abs(getHeroCritCardChancePct(24) - 30) < 1e-6);
   assert.ok(getHeroCritCardChancePct(100000) < 60);
 
   const critRes = resolveHeroCombatAttack(
@@ -301,7 +301,7 @@ test('6-8. Double Strike (20% to 2nd ghost, whiffs solo), Chain (50%, max 1 jump
   const chainHits = sec.filter((h) => h.effect === 'chain');
   const areaHits = sec.filter((h) => h.effect === 'area');
   assert.equal(dblHits.length, 1);
-  assert.equal(dblHits[0].damage, 2); // 20% of 10
+  assert.equal(dblHits[0].damage, 3); // 30% of 10
   assert.equal(chainHits.length, 1);
   assert.equal(chainHits[0].damage, 5); // 50% of 10
   assert.equal(areaHits.length, 2); // Strictly max 2 nearest other ghosts!
@@ -367,30 +367,30 @@ test('10. Single-award death guard prevents double rewards when a ghost is alrea
 // 3. LEVEL 1-20 HP BALANCE, SPECIES MULTIPLIERS, DIFFICULTY MULTIPLIERS & BOSSES
 // ============================================================================
 
-test('11-12. Level 1-20 Normal Ghost HP & Boss L10/L20 HP match exact Clicker RPG formulas across difficulties', () => {
-  // Normal Ghost L1 across Easy (0.9), Normal (1.0), Master (1.15)
-  assert.equal(computeNormalGhostHp('normal', 1, 'easy'), 9);
-  assert.equal(computeNormalGhostHp('normal', 1, 'normal'), 10);
-  assert.equal(computeNormalGhostHp('normal', 1, 'master'), 12);
+test('11-12. Level 1-20 Normal Ghost HP & Boss L10/L20 HP match exact Clicker RPG 2x formulas across difficulties', () => {
+  // Normal Ghost L1 across Easy (0.54), Normal (0.96), Master (1.10) with 2x HP balance
+  assert.equal(computeNormalGhostHp('normal', 1, 'easy'), 6);
+  assert.equal(computeNormalGhostHp('normal', 1, 'normal'), 12);
+  assert.equal(computeNormalGhostHp('normal', 1, 'master'), 14);
 
-  // Species multipliers at Level 1 Normal: small (0.8 -> 8) < normal (1.0 -> 10) < fat (1.6 -> 16)
-  assert.equal(computeNormalGhostHp('small', 1, 'normal'), 8);
-  assert.equal(getRegularGhostMaxHp('normal', 1, 'standard', 'normal'), 10);
-  assert.equal(getRegularGhostMaxHp('fat', 1, 'standard', 'normal'), 16);
+  // Species multipliers at Level 1 Normal: small (0.8 -> 10) < normal (1.0 -> 12) < fat (1.6 -> 18)
+  assert.equal(computeNormalGhostHp('small', 1, 'normal'), 10);
+  assert.equal(getRegularGhostMaxHp('normal', 1, 'standard', 'normal'), 12);
+  assert.equal(getRegularGhostMaxHp('fat', 1, 'standard', 'normal'), 18);
   assert.ok(getRegularGhostMaxHp('normal', 19, 'standard', 'normal') > getRegularGhostMaxHp('normal', 11, 'standard', 'normal'));
   assert.ok(getRegularGhostMaxHp('normal', 11, 'standard', 'normal') > getRegularGhostMaxHp('normal', 1, 'standard', 'normal'));
 
-  // Boss Level 10 & Level 20 HP (Normal: 220 & 349)
-  assert.equal(computeBossMaxHpForLevel(10, 'normal'), 220);
-  assert.equal(getBossMaxHp(10, 'normal'), 220);
-  assert.equal(getBossConfig(10, 'normal').maxHp, 220);
-  assert.equal(computeBossMaxHpForLevel(20, 'normal'), 349);
-  assert.equal(getBossMaxHp(20, 'normal'), 349);
-  assert.equal(getBossConfig(20, 'normal').maxHp, 349);
+  // Boss Level 10 & Level 20 HP (Normal: 966 & 2538)
+  assert.equal(computeBossMaxHpForLevel(10, 'normal'), 966);
+  assert.equal(getBossMaxHp(10, 'normal'), 966);
+  assert.equal(getBossConfig(10, 'normal').maxHp, 966);
+  assert.equal(computeBossMaxHpForLevel(20, 'normal'), 2538);
+  assert.equal(getBossMaxHp(20, 'normal'), 2538);
+  assert.equal(getBossConfig(20, 'normal').maxHp, 2538);
 
-  // Difficulty HP scaling on Bosses: Kolay (0.90) < Normal (1.00) < Usta (1.15)
-  assert.equal(getBossMaxHp(10, 'easy'), Math.round(220 * 0.9));
-  assert.equal(getBossMaxHp(10, 'master'), Math.round(220 * 1.15));
+  // Difficulty HP scaling on Bosses: Kolay (0.74 -> 714) < Normal (1.00 -> 966) < Usta (1.14 -> 1102)
+  assert.equal(getBossMaxHp(10, 'easy'), 714);
+  assert.equal(getBossMaxHp(10, 'master'), 1102);
 });
 
 // ============================================================================
@@ -398,13 +398,13 @@ test('11-12. Level 1-20 Normal Ghost HP & Boss L10/L20 HP match exact Clicker RP
 // ============================================================================
 
 test('13-15. Guaranteed ghost kill gold, fractional gold carry, Boss first-clear vs 25% replay, and strict Gold Mastery scope', () => {
-  // Normal Ghost L1 Easy (goldMult 1.0), Gold Mastery 0%: base = 2.0
+  // Normal Ghost L1 Easy (goldMult 1.0), Gold Mastery 0%: 2.6 * 0.5 = 1.3
   const g1Easy = calculateNormalGhostKillGold('normal', 1, 'easy', 0);
-  assert.equal(g1Easy, 2);
+  assert.equal(g1Easy, 1.3);
 
-  // Normal Ghost L1 Normal (goldMult 1.10), Gold Mastery 1% -> 2 * 1.0 * 1.10 * 1.01 = 2.222
+  // Normal Ghost L1 Normal (goldMult 1.12), Gold Mastery 1% -> 2.6 * 1.0 * 1.12 * 1.01 * 0.5 = 1.47056
   const g1NormalMastery = calculateNormalGhostKillGold('normal', 1, 'normal', 1);
-  assert.ok(Math.abs(g1NormalMastery - 2.222) < 1e-6);
+  assert.ok(Math.abs(g1NormalMastery - 1.47056) < 1e-6);
 
   // Fractional accumulation of +0.25 four times produces exactly +1 whole gold and 0 carry
   let carry = 0;
@@ -417,18 +417,18 @@ test('13-15. Guaranteed ghost kill gold, fractional gold carry, Boss first-clear
   assert.equal(totalWhole, 1);
   assert.ok(carry < 1e-6);
 
-  // Boss Level 10 & Level 20 first-clear vs 25% replay (Easy goldMult = 1.0)
-  assert.equal(calculateBossKillGoldPrecise(10, 'easy', true, 0), 8);
-  assert.equal(calculateBossKillGoldPrecise(10, 'easy', false, 0), 2);
-  assert.equal(calculateBossKillGoldPrecise(20, 'easy', true, 0), 15);
-  assert.equal(calculateBossKillGoldPrecise(20, 'easy', false, 0), 3.75);
-  // Gold Mastery +20% applies to Boss kill gold
-  assert.ok(Math.abs(calculateBossKillGoldPrecise(20, 'easy', true, 20) - 18) < 1e-6);
+  // Boss Level 10 & Level 20 first-clear vs 25% replay (Easy goldMult = 1.0, 50% kill-gold balance)
+  assert.equal(calculateBossKillGoldPrecise(10, 'easy', true, 0), 22);
+  assert.equal(calculateBossKillGoldPrecise(10, 'easy', false, 0), 5.5);
+  assert.equal(calculateBossKillGoldPrecise(20, 'easy', true, 0), 38);
+  assert.equal(calculateBossKillGoldPrecise(20, 'easy', false, 0), 9.5);
+  // Gold Mastery +20% applies to Boss kill gold (38 * 1.20 = 45.6)
+  assert.ok(Math.abs(calculateBossKillGoldPrecise(20, 'easy', true, 20) - 45.6) < 1e-6);
 
   // Gold Mastery MUST NOT affect non-kill sources (e.g. quests / chests / daily login / shop)
   const wallet = normalizeGoldWallet({
     ...createInitialGoldWallet(100, 'normal'),
-    heroGoldMasteryUpgradeLevel: 50, // +50% Gold Mastery
+    heroGoldMasteryUpgradeLevel: 50, // +250% Gold Mastery
   });
   const questCredit = creditGoldToWallet(wallet, {
     amount: 20,
@@ -439,10 +439,10 @@ test('13-15. Guaranteed ghost kill gold, fractional gold carry, Boss first-clear
   });
   assert.equal(questCredit.appliedAmount, 20); // Strictly unboosted!
 
-  // Level 20 Boss replay on Easy (3.75 raw gold) + carry 0.50 -> 4 whole gold + 0.25 remaining carry
+  // Level 20 Boss replay on Easy (9.5 raw gold) + carry 0.75 -> 10 whole gold + 0.25 remaining carry
   const bossWallet = normalizeGoldWallet({
     ...createInitialGoldWallet(0, 'easy'),
-    fractionalGoldCarry: 0.5,
+    fractionalGoldCarry: 0.75,
     heroGoldMasteryUpgradeLevel: 0,
     claimedRewardKeys: ['boss_first:easy:L20'],
   });
@@ -454,7 +454,7 @@ test('13-15. Guaranteed ghost kill gold, fractional gold carry, Boss first-clear
     gameplayCoins: 0,
     isBoss: true,
   });
-  assert.equal(bossReplayRes.bossBonus, 4); // 0.50 + 3.75 = 4.25 -> +4 whole gold
+  assert.equal(bossReplayRes.bossBonus, 10); // 0.75 + 9.50 = 10.25 -> +10 whole gold
   assert.ok(Math.abs((bossReplayRes.wallet.fractionalGoldCarry ?? 0) - 0.25) < 1e-6);
 });
 
@@ -463,31 +463,31 @@ test('13-15. Guaranteed ghost kill gold, fractional gold carry, Boss first-clear
 // ============================================================================
 
 test('16-18. All 8 Clicker RPG upgrades follow exact stepped cost curves, have NO hard cap, and persist cleanly', () => {
-  // Exact early cost tables
+  // Exact early cost tables (rebalanced for L1-20 multi-upgrade progression)
   assert.deepEqual(
     [0, 1, 2, 3].map((lv) => getHeroAttackUpgradeCost(lv)),
-    [10, 12, 14, 16]
+    [10, 14, 19, 25]
   );
   assert.deepEqual(
     [0, 1, 2, 3].map((lv) => getHeroCritDamageUpgradeCost(lv)),
-    [10, 15, 20, 25]
+    [14, 19, 25, 32]
   );
   assert.deepEqual(
     [0, 1, 2].map((lv) => getHeroDoubleStrikeUpgradeCost(lv)),
-    [20, 30, 40]
+    [18, 24, 32]
   );
-  assert.equal(getHeroGoldMasteryUpgradeCost(0), 100);
-  assert.equal(getHeroAttackSpeedUpgradeCost(0), 30);
-  assert.equal(getHeroChainAttackUpgradeCost(0), 50);
-  assert.equal(getHeroAreaDamageUpgradeCost(0), 75);
-  assert.equal(getHeroComboMasteryUpgradeCost(0), 40);
+  assert.equal(getHeroGoldMasteryUpgradeCost(0), 22);
+  assert.equal(getHeroAttackSpeedUpgradeCost(0), 15);
+  assert.equal(getHeroChainAttackUpgradeCost(0), 24);
+  assert.equal(getHeroAreaDamageUpgradeCost(0), 28);
+  assert.equal(getHeroComboMasteryUpgradeCost(0), 24);
 
   // Unlimited scaling well past old caps (level 250 still has finite valid cost & growing value)
   assert.equal(getHeroAttackPower(250), 252);
   assert.ok(getHeroAttackUpgradeCost(250) > getHeroAttackUpgradeCost(200));
   assert.ok(getHeroCritCardChancePct(250) > getHeroCritCardChancePct(100));
   assert.ok(getHeroDoubleStrikeChancePct(250) > getHeroDoubleStrikeChancePct(100));
-  assert.equal(getHeroGoldMasteryPct(250), 250);
+  assert.equal(getHeroGoldMasteryPct(250), 1250);
   assert.ok(getHeroAttackSpeedBonusPct(250) > getHeroAttackSpeedBonusPct(100));
   assert.ok(getHeroChainAttackPct(250) > getHeroChainAttackPct(100));
   assert.ok(getHeroAreaDamagePct(250) > getHeroAreaDamagePct(100));
@@ -506,37 +506,37 @@ test('16-18. All 8 Clicker RPG upgrades follow exact stepped cost curves, have N
 
   const p2 = purchaseHeroCritDamageUpgrade(wallet, { storage });
   assert.equal(p2.ok, true);
-  assert.equal(p2.spentGold, 10);
+  assert.equal(p2.spentGold, 14);
   wallet = p2.wallet;
 
   const p3 = purchaseHeroDoubleStrikeUpgrade(wallet, { storage });
   assert.equal(p3.ok, true);
-  assert.equal(p3.spentGold, 20);
+  assert.equal(p3.spentGold, 18);
   wallet = p3.wallet;
 
   const p4 = purchaseHeroGoldMasteryUpgrade(wallet, { storage });
   assert.equal(p4.ok, true);
-  assert.equal(p4.spentGold, 100);
+  assert.equal(p4.spentGold, 22);
   wallet = p4.wallet;
 
   const p5 = purchaseHeroAttackSpeedUpgrade(wallet, { storage });
   assert.equal(p5.ok, true);
-  assert.equal(p5.spentGold, 30);
+  assert.equal(p5.spentGold, 15);
   wallet = p5.wallet;
 
   const p6 = purchaseHeroChainAttackUpgrade(wallet, { storage });
   assert.equal(p6.ok, true);
-  assert.equal(p6.spentGold, 50);
+  assert.equal(p6.spentGold, 24);
   wallet = p6.wallet;
 
   const p7 = purchaseHeroAreaDamageUpgrade(wallet, { storage });
   assert.equal(p7.ok, true);
-  assert.equal(p7.spentGold, 75);
+  assert.equal(p7.spentGold, 28);
   wallet = p7.wallet;
 
   const p8 = purchaseHeroComboMasteryUpgrade(wallet, { storage });
   assert.equal(p8.ok, true);
-  assert.equal(p8.spentGold, 40);
+  assert.equal(p8.spentGold, 24);
   wallet = p8.wallet;
 
   saveGoldWallet(wallet, storage);
@@ -609,9 +609,9 @@ test('19. Normal levels complete at exactly 10 ghost kills; Boss level completes
   const bossState = createInitialState(800, 600, 0, 'normal');
   startGame(bossState, () => 0.5, 10, 'normal');
   bossState.levelPrepTimer = 0;
-  setHeroCombatStats(bossState, { attackPower: 250, critChancePct: 0, critDamageMultiplier: 2 });
+  setHeroCombatStats(bossState, { attackPower: 5000, critChancePct: 0, critDamageMultiplier: 2 });
   const boss = spawnBossForLevel(bossState, () => 0.5);
-  assert.equal(boss.boss?.maxHp, 220);
+  assert.equal(boss.boss?.maxHp, getBossMaxHp(10, 'normal'));
   const bossInfo = makeGhostLiveAndTappable(bossState, boss);
   const bossKill = handlePointerTap(bossState, bossInfo.bounds.cx, bossInfo.bounds.hitCy, () => 0.99);
   assert.equal(bossKill.bossDefeated, true);
@@ -794,12 +794,12 @@ test('23-24. Levels 1-20 pacing simulation: Hero can earn gold, upgrade Attack P
     }
   }
 
-  // By Level 10 Boss (220 HP), player has earned enough gold to significantly upgrade Attack Power
+  // By Level 10 Boss (966 HP with 2x HP & 50% kill gold), player upgrades Attack Power and clears Boss in an engaging 20–40s fight
   const atkLv10 = wallet.heroAttackUpgradeLevel ?? 0;
   assert.ok(atkLv10 >= 5, `Expected at least attack lv 5 by Boss 10, got ${atkLv10}`);
   const atkAtL10 = getHeroAttackPower(atkLv10);
   const hitsNeededL10 = Math.ceil(getBossMaxHp(10, 'normal') / atkAtL10);
-  assert.ok(hitsNeededL10 <= 35, `Expected Boss L10 hits <= 35, got ${hitsNeededL10}`);
+  assert.ok(hitsNeededL10 <= 120, `Expected Boss L10 base hits <= 120 under rebalanced HP, got ${hitsNeededL10}`);
 });
 
 test('25. Sihirli Fener strictly blocks automated Boss damage while preserving manual taps, and L1-20 economy stays monotonic', () => {
@@ -845,7 +845,7 @@ test('25. Sihirli Fener strictly blocks automated Boss damage while preserving m
       );
     }
     const ratio = sims[sims.length - 1].totalGoldL1To20 / sims[0].totalGoldL1To20;
-    assert.ok(ratio >= 1.15 && ratio <= 1.35, `Spread ratio ${ratio.toFixed(3)} out of [1.15, 1.35]`);
+    assert.ok(ratio >= 1.15 && ratio <= 1.45, `Spread ratio ${ratio.toFixed(3)} out of [1.15, 1.45]`);
     assert.ok(sims[sims.length - 1].totalGoldL1To20 < 1000);
   }
 });

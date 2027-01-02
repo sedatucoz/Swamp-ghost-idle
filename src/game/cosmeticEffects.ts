@@ -283,47 +283,81 @@ function draw5PointStar(
   ctx.closePath();
 }
 
+// Pre-allocated scratch buffer preventing per-frame JS array allocations inside renderTrail
+const TRAIL_SCRATCH_PTS: CosmeticTrailPoint[] = [];
+
 function renderTrail(ctx: CanvasRenderingContext2D, runtime: CosmeticEffectsRuntime): void {
-  // Collect active trail points sorted from oldest -> newest
-  const activePts: CosmeticTrailPoint[] = [];
+  // Collect active trail points sorted from oldest -> newest into reusable scratch buffer
+  TRAIL_SCRATCH_PTS.length = 0;
   for (let i = 0; i < runtime.trail.length; i++) {
     if (runtime.trail[i].active) {
-      activePts.push(runtime.trail[i]);
+      TRAIL_SCRATCH_PTS.push(runtime.trail[i]);
     }
   }
-  if (activePts.length < 2) return;
+  const count = TRAIL_SCRATCH_PTS.length;
+  if (count < 2) return;
 
-  activePts.sort((a, b) => b.life - a.life);
-  const effectId = activePts[activePts.length - 1].effectId;
+  // Insertion sort (<= 14 elements): zero comparator closure allocation
+  for (let i = 1; i < count; i++) {
+    const key = TRAIL_SCRATCH_PTS[i];
+    let j = i - 1;
+    while (j >= 0 && TRAIL_SCRATCH_PTS[j].life < key.life) {
+      TRAIL_SCRATCH_PTS[j + 1] = TRAIL_SCRATCH_PTS[j];
+      j--;
+    }
+    TRAIL_SCRATCH_PTS[j + 1] = key;
+  }
+
+  const effectId = TRAIL_SCRATCH_PTS[count - 1].effectId;
 
   ctx.save();
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
 
-  for (let i = 1; i < activePts.length; i++) {
-    const p0 = activePts[i - 1];
-    const p1 = activePts[i];
+  for (let i = 1; i < count; i++) {
+    const pPrev = TRAIL_SCRATCH_PTS[Math.max(0, i - 2)];
+    const p0 = TRAIL_SCRATCH_PTS[i - 1];
+    const p1 = TRAIL_SCRATCH_PTS[i];
     const remain = Math.max(0, 1 - p1.life / Math.max(0.01, p1.maxLife));
     if (remain <= 0.05) continue;
 
+    // Smooth quadratic midpoint control between consecutive trail points (zero-GC)
+    const startX = i === 1 ? p0.x : (pPrev.x + p0.x) * 0.5;
+    const startY = i === 1 ? p0.y : (pPrev.y + p0.y) * 0.5;
+    const endX = i === count - 1 ? p1.x : (p0.x + p1.x) * 0.5;
+    const endY = i === count - 1 ? p1.y : (p0.y + p1.y) * 0.5;
+    const ctrlX = p0.x;
+    const ctrlY = p0.y;
+
     if (effectId === 'fx_rainbow_trail') {
       const bands = 5;
+      const dx = endX - startX;
+      const dy = endY - startY;
+      const segLen = Math.hypot(dx, dy) || 1;
+      const nx = -dy / segLen;
+      const ny = dx / segLen;
       for (let b = 0; b < bands; b++) {
-        const offset = (b - 2) * 2.0 * remain;
-        ctx.globalAlpha = remain * 0.56;
+        const offset = (b - 2) * 2.15 * remain;
+        ctx.globalAlpha = remain * 0.66;
         ctx.strokeStyle = RAINBOW_COLORS[b];
-        ctx.lineWidth = Math.max(1.4, 2.6 * remain);
+        ctx.lineWidth = Math.max(1.5, 2.8 * remain);
         ctx.beginPath();
-        ctx.moveTo(p0.x, p0.y + offset);
-        ctx.lineTo(p1.x, p1.y + offset);
+        ctx.moveTo(startX + nx * offset, startY + ny * offset);
+        ctx.quadraticCurveTo(ctrlX + nx * offset, ctrlY + ny * offset, endX + nx * offset, endY + ny * offset);
         ctx.stroke();
+      }
+      if (i === count - 1 && remain > 0.45) {
+        ctx.globalAlpha = remain * 0.82;
+        ctx.fillStyle = '#FFFDF5';
+        draw4PointSparkle(ctx, p1.x, p1.y, Math.max(2.0, 4.0 * remain));
+        ctx.fill();
       }
     } else {
       const outerColor =
         effectId === 'fx_golden_sparkle'
           ? '#F7C948'
           : effectId === 'fx_blue_magic'
-          ? '#3B82F6'
+          ? '#38BDF8'
           : effectId === 'fx_purple_star'
           ? '#A855F7'
           : '#34D399';
@@ -331,26 +365,52 @@ function renderTrail(ctx: CanvasRenderingContext2D, runtime: CosmeticEffectsRunt
         effectId === 'fx_golden_sparkle'
           ? '#FFF7D0'
           : effectId === 'fx_blue_magic'
-          ? '#BAE6FD'
+          ? '#E0F2FE'
           : effectId === 'fx_purple_star'
           ? '#F5D0FE'
-          : '#A7F3D0';
+          : '#D1FAE5';
 
-      ctx.globalAlpha = remain * 0.45;
+      ctx.globalAlpha = remain * 0.54;
       ctx.strokeStyle = outerColor;
-      ctx.lineWidth = Math.max(2.0, 6.2 * remain);
+      ctx.lineWidth = Math.max(2.0, 6.6 * remain);
       ctx.beginPath();
-      ctx.moveTo(p0.x, p0.y);
-      ctx.lineTo(p1.x, p1.y);
+      ctx.moveTo(startX, startY);
+      ctx.quadraticCurveTo(ctrlX, ctrlY, endX, endY);
       ctx.stroke();
 
-      ctx.globalAlpha = remain * 0.72;
+      ctx.globalAlpha = remain * 0.82;
       ctx.strokeStyle = coreColor;
-      ctx.lineWidth = Math.max(1.0, 2.4 * remain);
+      ctx.lineWidth = Math.max(1.1, 2.6 * remain);
       ctx.beginPath();
-      ctx.moveTo(p0.x, p0.y);
-      ctx.lineTo(p1.x, p1.y);
+      ctx.moveTo(startX, startY);
+      ctx.quadraticCurveTo(ctrlX, ctrlY, endX, endY);
       ctx.stroke();
+
+      // Subtle signature motif at leading segments (clean flat-vector glints, zero blur)
+      if ((i % 3 === 0 || i === count - 1) && remain > 0.35) {
+        ctx.globalAlpha = remain * 0.8;
+        ctx.fillStyle = coreColor;
+        if (effectId === 'fx_golden_sparkle') {
+          draw4PointSparkle(ctx, p1.x, p1.y, Math.max(2.2, 4.6 * remain));
+          ctx.fill();
+        } else if (effectId === 'fx_purple_star') {
+          draw5PointStar(ctx, p1.x, p1.y, Math.max(2.4, 4.8 * remain), Math.max(1.1, 2.1 * remain), i * 0.6);
+          ctx.fill();
+        } else if (effectId === 'fx_green_nature') {
+          ctx.beginPath();
+          ctx.ellipse(p1.x, p1.y, Math.max(2.3, 4.4 * remain), Math.max(1.2, 2.2 * remain), i * 0.9, 0, Math.PI * 2);
+          ctx.fill();
+        } else if (effectId === 'fx_blue_magic') {
+          ctx.beginPath();
+          ctx.arc(p1.x, p1.y, Math.max(1.5, 2.7 * remain), 0, Math.PI * 2);
+          ctx.fill();
+          ctx.strokeStyle = outerColor;
+          ctx.lineWidth = 1.1;
+          ctx.beginPath();
+          ctx.arc(p1.x, p1.y, Math.max(3.0, 5.2 * remain), i * 0.8, i * 0.8 + Math.PI * 0.9);
+          ctx.stroke();
+        }
+      }
     }
   }
 
@@ -464,8 +524,8 @@ function renderCatchBurst(ctx: CanvasRenderingContext2D, b: CosmeticCatchBurst):
     }
 
     case 'fx_green_nature': {
-      // Emerald wind ring + 6 small rotating cartoon leaves fluttering outward
-      ctx.globalAlpha = remain * 0.48;
+      // Emerald wind ring + 6 small rotating veined cartoon leaves fluttering outward
+      ctx.globalAlpha = remain * 0.52;
       ctx.strokeStyle = '#6EE7B7';
       ctx.lineWidth = Math.max(1.4, 2.8 * remain);
       ctx.beginPath();
@@ -478,6 +538,8 @@ function renderCatchBurst(ctx: CanvasRenderingContext2D, b: CosmeticCatchBurst):
         const dist = radius * (0.74 + (i % 2) * 0.26);
         const lx = Math.cos(a) * dist;
         const ly = Math.sin(a) * dist;
+        const leafRx = Math.max(2.4, 7.0 * remain * b.scale);
+        const leafRy = Math.max(1.3, 3.6 * remain * b.scale);
         ctx.save();
         ctx.translate(lx, ly);
         ctx.rotate(a + t * 1.8);
@@ -485,16 +547,15 @@ function renderCatchBurst(ctx: CanvasRenderingContext2D, b: CosmeticCatchBurst):
         ctx.strokeStyle = INK;
         ctx.lineWidth = 1.2;
         ctx.beginPath();
-        ctx.ellipse(
-          0,
-          0,
-          Math.max(2.4, 6.8 * remain * b.scale),
-          Math.max(1.3, 3.5 * remain * b.scale),
-          0,
-          0,
-          Math.PI * 2
-        );
+        ctx.ellipse(0, 0, leafRx, leafRy, 0, 0, Math.PI * 2);
         ctx.fill();
+        ctx.stroke();
+        // Crisp central leaf vein
+        ctx.strokeStyle = '#14532D';
+        ctx.lineWidth = 0.9;
+        ctx.beginPath();
+        ctx.moveTo(-leafRx * 0.65, 0);
+        ctx.lineTo(leafRx * 0.65, 0);
         ctx.stroke();
         ctx.restore();
       }

@@ -478,13 +478,7 @@ export function normalizeSwampCrystalWallet(
     totalEarned: Math.max(0, Math.floor(Number(obj.totalEarned) || 0)),
     totalSpent: Math.max(0, Math.floor(Number(obj.totalSpent) || 0)),
     claimedRewardKeys: Array.isArray(obj.claimedRewardKeys)
-      ? Array.from(
-          new Set(
-            obj.claimedRewardKeys.filter(
-              (k): k is string => typeof k === 'string' && k.trim().length > 0
-            )
-          )
-        ).slice(-MAX_CRYSTAL_REWARD_KEYS)
+      ? appendCrystalClaimedRewardKeys([], obj.claimedRewardKeys)
       : [],
     history: Array.isArray(obj.history)
       ? (obj.history as CrystalTransactionEntry[])
@@ -699,7 +693,7 @@ export function creditCrystalsToWallet(
       balance: nextBalance,
       totalEarned: wallet.totalEarned + safeAmount,
       claimedRewardKeys: key
-        ? [...wallet.claimedRewardKeys, key].slice(-MAX_CRYSTAL_REWARD_KEYS)
+        ? appendCrystalClaimedRewardKeys(wallet.claimedRewardKeys, [key])
         : wallet.claimedRewardKeys,
       history: [entry, ...wallet.history].slice(0, MAX_CRYSTAL_HISTORY_ENTRIES),
     },
@@ -781,11 +775,60 @@ export function spendCrystalsFromWallet(
       balance: nextBalance,
       totalSpent: wallet.totalSpent + safeAmount,
       claimedRewardKeys: key
-        ? [...wallet.claimedRewardKeys, key].slice(-MAX_CRYSTAL_REWARD_KEYS)
+        ? appendCrystalClaimedRewardKeys(wallet.claimedRewardKeys, [key])
         : wallet.claimedRewardKeys,
       history: [entry, ...wallet.history].slice(0, MAX_CRYSTAL_HISTORY_ENTRIES),
     },
   };
+}
+
+const PERMANENT_CRYSTAL_REWARD_KEY_PREFIXES: readonly string[] = Object.freeze([
+  'crystal_boss_first:',
+  'special_offer_once:',
+  'collector_seal_bonus:',
+  'dragon_starter_crystals_once',
+  'dragon_evo_stage_',
+  'helper_evo:',
+  'weekly_quest:',
+]);
+
+export function isPermanentCrystalRewardKey(key: string): boolean {
+  for (let i = 0; i < PERMANENT_CRYSTAL_REWARD_KEY_PREFIXES.length; i++) {
+    if (key.startsWith(PERMANENT_CRYSTAL_REWARD_KEY_PREFIXES[i])) {
+      return true;
+    }
+  }
+  return false;
+}
+
+export function appendCrystalClaimedRewardKeys(
+  existingKeys: readonly string[],
+  incomingKeys: readonly unknown[]
+): readonly string[] {
+  const seen = new Set<string>();
+  const permanent: string[] = [];
+  const ephemeral: string[] = [];
+
+  const pushKey = (raw: unknown) => {
+    if (typeof raw !== 'string') return;
+    const k = raw.trim();
+    if (k.length === 0 || k.length > 96 || seen.has(k)) return;
+    seen.add(k);
+    if (isPermanentCrystalRewardKey(k)) {
+      permanent.push(k);
+    } else if (ephemeral.length < MAX_CRYSTAL_REWARD_KEYS) {
+      ephemeral.push(k);
+    }
+  };
+
+  for (let i = 0; i < incomingKeys.length; i++) {
+    pushKey(incomingKeys[i]);
+  }
+  for (let i = 0; i < existingKeys.length; i++) {
+    pushKey(existingKeys[i]);
+  }
+
+  return [...ephemeral, ...permanent];
 }
 
 // ============================================================================

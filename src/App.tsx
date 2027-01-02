@@ -161,6 +161,7 @@ import {
 } from './game/phoenixDailyQuota';
 import {
   applyLevelCompletionGold,
+  computeUnbankedLevelCompletionCoins,
   consumeAbilityCharge,
   createInitialDailyLoginPromptRecord,
   createInitialGoldWallet,
@@ -477,6 +478,7 @@ function SwampGhostApp() {
   const introCompletedHandledRef = useRef(false);
   const difficultyIntroHandledRef = useRef(false);
   const startButtonBusyRef = useRef(false);
+  const startButtonBusyTimerRef = useRef<number | null>(null);
   const handleIntroComplete = useCallback(() => {
     if (introCompletedHandledRef.current) return;
     introCompletedHandledRef.current = true;
@@ -564,6 +566,7 @@ function SwampGhostApp() {
   const goldWalletRef = useRef<GoldWalletState>(goldWallet);
   goldWalletRef.current = goldWallet;
   const creditedRunCoinsRef = useRef<number>(0);
+  const midLevelBankedCoinsRef = useRef<number>(0);
 
   const commitGoldWalletUpdate = useCallback((nextWallet: GoldWalletState) => {
     if (isAdminSandboxActiveRef.current && adminSandboxBundleRef.current) {
@@ -876,6 +879,7 @@ function SwampGhostApp() {
   const [pendingArenaLaunch, setPendingArenaLaunch] = useState<PendingArenaLaunch | null>(null);
   const pendingArenaLaunchNonceRef = useRef(0);
   const startConfirmContinueBusyRef = useRef(false);
+  const startConfirmContinueBusyTimerRef = useRef<number | null>(null);
   const [seenLevelGhostIntros, setSeenLevelGhostIntros] = useState<readonly string[]>(() =>
     loadSeenLevelGhostIntroIds()
   );
@@ -1675,6 +1679,7 @@ function SwampGhostApp() {
   const wasPlayingBeforeAdminRef = useRef(false);
   const wasPlayingBeforeParentalGateRef = useRef(false);
   const adminTestActiveRef = useRef(false);
+  const adminDifficultyOverrideRef = useRef<DifficultyId | null>(null);
 
   // Query server whether an optional ADMIN_PASSCODE fallback is enabled (no secret ever leaves the server)
   useEffect(() => {
@@ -2104,24 +2109,28 @@ function SwampGhostApp() {
     const handleOnline = async () => {
       setIsOnline(true);
       if (authUserRef.current && !profileRef.current.isGuest) {
-        const res = await flushPendingOfflineScores(
-          authUserRef.current,
-          profileRef.current
-        );
-        setProfile(res.updatedProfile);
-        profileRef.current = res.updatedProfile;
-        setPendingCount(res.remaining);
-        if (res.flushed > 0) {
-          setSubmitFeedback((prev) =>
-            prev.status === 'offline_queued'
-              ? {
-                  ...prev,
-                  status: 'saved',
-                  message: 'Bağlantı sağlandı! Bekleyen skorun online sıralamaya gönderildi.',
-                  pendingCount: res.remaining,
-                }
-              : prev
+        try {
+          const res = await flushPendingOfflineScores(
+            authUserRef.current,
+            profileRef.current
           );
+          setProfile(res.updatedProfile);
+          profileRef.current = res.updatedProfile;
+          setPendingCount(res.remaining);
+          if (res.flushed > 0) {
+            setSubmitFeedback((prev) =>
+              prev.status === 'offline_queued'
+                ? {
+                    ...prev,
+                    status: 'saved',
+                    message: 'Bağlantı sağlandı! Bekleyen skorun online sıralamaya gönderildi.',
+                    pendingCount: res.remaining,
+                  }
+                : prev
+            );
+          }
+        } catch {
+          // Ignore transient network errors immediately after reconnect; offline queue stays intact
         }
       }
     };
@@ -2282,6 +2291,7 @@ function SwampGhostApp() {
     committedRunKeyRef.current = null;
     activeSessionRef.current = null;
     creditedRunCoinsRef.current = 0;
+    midLevelBankedCoinsRef.current = 0;
     lifeMasteryPurchasedDuringRunRef.current = 0;
     void startRunSession(difficulty).then((sess) => {
       activeSessionRef.current = sess;
@@ -2467,8 +2477,12 @@ function SwampGhostApp() {
       return;
     }
     startButtonBusyRef.current = true;
-    window.setTimeout(() => {
+    if (startButtonBusyTimerRef.current !== null) {
+      window.clearTimeout(startButtonBusyTimerRef.current);
+    }
+    startButtonBusyTimerRef.current = window.setTimeout(() => {
       startButtonBusyRef.current = false;
+      startButtonBusyTimerRef.current = null;
     }, 450);
 
     const targetDiff = resolveDifficultyId(selected);
@@ -2529,11 +2543,19 @@ function SwampGhostApp() {
   const handleConfirmStartContinue = useCallback(() => {
     if (!startConfirmState || startConfirmContinueBusyRef.current) return;
     startConfirmContinueBusyRef.current = true;
-    window.setTimeout(() => {
+    if (startConfirmContinueBusyTimerRef.current !== null) {
+      window.clearTimeout(startConfirmContinueBusyTimerRef.current);
+    }
+    startConfirmContinueBusyTimerRef.current = window.setTimeout(() => {
       startConfirmContinueBusyRef.current = false;
+      startConfirmContinueBusyTimerRef.current = null;
     }, 450);
     const { difficulty, level } = startConfirmState;
-    const pendingIntro = getPendingLevelGhostIntro(level, seenLevelGhostIntrosRef.current);
+    const pendingIntro = getPendingLevelGhostIntro(
+      level,
+      seenLevelGhostIntrosRef.current,
+      difficulty
+    );
     if (pendingIntro) {
       const updatedSeen = markLevelGhostIntroSeen(pendingIntro.introId);
       seenLevelGhostIntrosRef.current = updatedSeen;
@@ -2594,6 +2616,7 @@ function SwampGhostApp() {
     setLevelCompleteCelebration(null);
     setLevelCompleteData(null);
     adminTestActiveRef.current = false;
+    adminDifficultyOverrideRef.current = null;
     setActiveInGameGhostIntro(null);
     notificationPauseGuardRef.current = resetNotificationPauseGuard();
     const diff = selectedDifficultyRef.current;
@@ -2756,7 +2779,8 @@ function SwampGhostApp() {
       const safeLevel = Math.min(MAX_GAME_LEVEL, Math.max(1, Math.floor(level)));
       markIsolatedAdminSession();
       wasPlayingBeforeAdminRef.current = false;
-      canvasHandleRef.current?.startAdminLevel(safeLevel, selectedDifficultyRef.current);
+      const adminDiff = adminDifficultyOverrideRef.current ?? selectedDifficultyRef.current;
+      canvasHandleRef.current?.startAdminLevel(safeLevel, adminDiff);
     },
     [canAccessAdmin, markIsolatedAdminSession]
   );
@@ -2834,6 +2858,7 @@ function SwampGhostApp() {
     (difficulty: DifficultyId) => {
       if (!canAccessAdmin) return;
       markIsolatedAdminSession();
+      adminDifficultyOverrideRef.current = resolveDifficultyId(difficulty);
       canvasHandleRef.current?.adminSetDifficulty(difficulty);
     },
     [canAccessAdmin, markIsolatedAdminSession]
@@ -2927,6 +2952,10 @@ function SwampGhostApp() {
     const controller = levelCompleteDelayRef.current;
     return () => {
       controller.cancelPending();
+      if (startConfirmContinueBusyTimerRef.current !== null) {
+        window.clearTimeout(startConfirmContinueBusyTimerRef.current);
+        startConfirmContinueBusyTimerRef.current = null;
+      }
     };
   }, []);
 
@@ -3008,7 +3037,12 @@ function SwampGhostApp() {
       setMapProgressStore(res.nextStore);
       saveDifficultyMapStore(res.nextStore);
 
-      // Apply shared Gold Economy rewards atomically & idempotently (gameplay + Boss kill + fractional carry)
+      // Apply shared Gold Economy rewards atomically & idempotently (gameplay + Boss kill + fractional carry).
+      // Subtract any coins already banked mid-level during an in-game upgrade purchase so coins are NEVER credited twice.
+      const { unbankedCoins, bankedConsumed } = computeUnbankedLevelCompletionCoins(
+        Math.max(0, Math.round(event.coins)),
+        midLevelBankedCoinsRef.current
+      );
       const syncedWalletForCompletion =
         event.fractionalGoldCarry !== undefined
           ? syncWalletFractionalGoldCarry(goldWalletRef.current, event.fractionalGoldCarry)
@@ -3018,16 +3052,25 @@ function SwampGhostApp() {
         difficulty: targetDiff,
         level: event.completedLevel,
         starsEarned: res.starsEarned,
-        gameplayCoins: Math.max(0, Math.round(event.coins)),
+        gameplayCoins: unbankedCoins,
         isBoss: event.isBoss,
         isAdminTest: false,
       });
-      modalCoins = goldBreakdown.totalAdded;
+      modalCoins = bankedConsumed + goldBreakdown.totalAdded;
+      if (bankedConsumed > 0) {
+        midLevelBankedCoinsRef.current = Math.max(
+          0,
+          midLevelBankedCoinsRef.current - bankedConsumed
+        );
+      }
       if (goldBreakdown.totalAdded > 0 || goldBreakdown.wallet !== goldWalletRef.current) {
         creditedRunCoinsRef.current += goldBreakdown.gameplayCoins;
         goldWalletRef.current = goldBreakdown.wallet;
         setGoldWallet(goldBreakdown.wallet);
         saveGoldWallet(goldBreakdown.wallet);
+        canvasHandleRef.current?.syncFractionalGoldCarry(
+          goldBreakdown.wallet.fractionalGoldCarry ?? 0
+        );
       }
 
       // Apply Stage 9 Level 1-20 progression events (daily quests, achievements, per-difficulty L5/10/15/20 milestones)
@@ -3182,10 +3225,12 @@ function SwampGhostApp() {
     setLevelCompleteData(null);
     setGuidedAbility(null);
 
-    const nextDifficulty = normalizeActiveDifficultyId(
-      selectedDifficultyRef.current ?? data.difficulty
-    );
     const isAdminSession = Boolean(data.isAdminTest && canAccessAdmin);
+    const nextDifficulty = normalizeActiveDifficultyId(
+      isAdminSession
+        ? adminDifficultyOverrideRef.current ?? data.difficulty
+        : selectedDifficultyRef.current ?? data.difficulty
+    );
     const decision = resolvePostLevelContinueAction(data.level, isAdminSession);
     if (decision.action === 'start_next_level') {
       if (isAdminSession) {
@@ -3208,6 +3253,7 @@ function SwampGhostApp() {
       // directly launches the next level (with its 1.75s preparation window) while applying any
       // deferred Settings difficulty change and preserving lives.
       adminTestActiveRef.current = false;
+      adminDifficultyOverrideRef.current = null;
       setStartConfirmState(null);
       setWorldMapOpen(false);
       setWorldMapAdminPreview(false);
@@ -3265,6 +3311,7 @@ function SwampGhostApp() {
     setLevelCompleteData(null);
     setGuidedAbility(null);
     adminTestActiveRef.current = false;
+    adminDifficultyOverrideRef.current = null;
     setSubmitFeedback(INITIAL_SUBMIT_FEEDBACK);
     setReviveNotice(null);
     canvasHandleRef.current?.returnToTitle();
@@ -3281,6 +3328,7 @@ function SwampGhostApp() {
     setGuidedAbility(null);
     setWorldMapOpen(false);
     adminTestActiveRef.current = false;
+    adminDifficultyOverrideRef.current = null;
     setSubmitFeedback(INITIAL_SUBMIT_FEEDBACK);
     setReviveNotice(null);
     canvasHandleRef.current?.returnToTitle();
@@ -3294,6 +3342,7 @@ function SwampGhostApp() {
     notificationPauseGuardRef.current = resetNotificationPauseGuard();
     setGuidedAbility(null);
     adminTestActiveRef.current = false;
+    adminDifficultyOverrideRef.current = null;
     setLevelCompleteData(null);
     setSubmitFeedback(INITIAL_SUBMIT_FEEDBACK);
     setReviveNotice(null);
@@ -3858,6 +3907,7 @@ function SwampGhostApp() {
       seenIds: seenLevelGhostIntrosRef.current,
       startConfirmOpen: false,
       isAdminTest: hud.isAdminTest,
+      difficulty: hud.difficulty,
     });
 
     if (resolution.channel === 'in_game_notice' && resolution.entry) {
@@ -3867,6 +3917,7 @@ function SwampGhostApp() {
   }, [
     hud.phase,
     hud.level,
+    hud.difficulty,
     hud.isAdminTest,
     seenLevelGhostIntros,
     startConfirmState,
@@ -3950,12 +4001,14 @@ function SwampGhostApp() {
       }
 
       adminTestActiveRef.current = false;
+      adminDifficultyOverrideRef.current = null;
       adminSandboxBundleRef.current = null;
       setAdminSandboxBundle(null);
       activeSessionRef.current = null;
       pendingSummaryRef.current = null;
       committedRunKeyRef.current = null;
       creditedRunCoinsRef.current = 0;
+      midLevelBankedCoinsRef.current = 0;
       processedCompletionIdsRef.current.clear();
 
       wasPlayingBeforeGoldRef.current = false;
@@ -4213,6 +4266,7 @@ function SwampGhostApp() {
     if (creditRes.ok && creditRes.appliedAmount > 0) {
       baseWallet = creditRes.wallet;
       creditedRunCoinsRef.current += creditRes.appliedAmount;
+      midLevelBankedCoinsRef.current += creditRes.appliedAmount;
       commitGoldWalletUpdate(baseWallet);
     }
     return baseWallet;
@@ -5623,6 +5677,9 @@ function SwampGhostApp() {
     const onVisChangeFlush = () => {
       if (document.visibilityState === 'hidden') {
         flushPendingGameplayPersistence();
+        if (hudPhaseRef.current === 'playing') {
+          canvasHandleRef.current?.pause();
+        }
       }
     };
     window.addEventListener('pagehide', onPageHide);
@@ -5630,6 +5687,14 @@ function SwampGhostApp() {
     return () => {
       window.removeEventListener('pagehide', onPageHide);
       document.removeEventListener('visibilitychange', onVisChangeFlush);
+      if (startButtonBusyTimerRef.current !== null) {
+        window.clearTimeout(startButtonBusyTimerRef.current);
+        startButtonBusyTimerRef.current = null;
+      }
+      if (startConfirmContinueBusyTimerRef.current !== null) {
+        window.clearTimeout(startConfirmContinueBusyTimerRef.current);
+        startConfirmContinueBusyTimerRef.current = null;
+      }
       flushPendingGameplayPersistence();
     };
   }, [flushPendingGameplayPersistence]);
@@ -6013,7 +6078,11 @@ function SwampGhostApp() {
 
   const activeStartConfirmGhostIntro = useMemo(() => {
     if (!startConfirmState) return null;
-    return getPendingLevelGhostIntro(startConfirmState.level, seenLevelGhostIntros);
+    return getPendingLevelGhostIntro(
+      startConfirmState.level,
+      seenLevelGhostIntros,
+      startConfirmState.difficulty
+    );
   }, [startConfirmState, seenLevelGhostIntros]);
 
   const handleClaimMilestone = useCallback(
@@ -6493,6 +6562,130 @@ function SwampGhostApp() {
     handleResume,
     handleStart,
     handleToggleMute,
+  ]);
+
+  // Native Android hardware/gesture Back button bridge (called from MainActivity OnBackPressedCallback)
+  useEffect(() => {
+    const win = window as Window & { __SWAMP_HANDLE_ANDROID_BACK__?: () => boolean };
+    win.__SWAMP_HANDLE_ANDROID_BACK__ = () => {
+      if (parentalGate.open) {
+        handleCloseParentalGate();
+        return true;
+      }
+      if (phoenixOfferOpen) {
+        setPhoenixOfferOpen(false);
+        return true;
+      }
+      if (dragonIntroModalOpen) {
+        setDragonIntroModalOpen(false);
+        return true;
+      }
+      if (worldMapDragonDetailOpen) {
+        setWorldMapDragonDetailOpen(false);
+        return true;
+      }
+      if (tutorialGuideOpen) {
+        handleCloseTutorialGuide();
+        return true;
+      }
+      if (settingsOpen) {
+        handleCloseSettings();
+        return true;
+      }
+      if (dailyLoginOpen) {
+        handleCloseDailyLogin();
+        return true;
+      }
+      if (progressionOpen) {
+        handleCloseProgression();
+        return true;
+      }
+      if (shopOpen) {
+        handleCloseShop();
+        return true;
+      }
+      if (goldOptionsOpen) {
+        handleCloseGoldOptions();
+        return true;
+      }
+      if (profileOpen) {
+        setProfileOpen(false);
+        return true;
+      }
+      if (leaderboardOpen) {
+        setLeaderboardOpen(false);
+        return true;
+      }
+      if (adminPanelOpen) {
+        handleCloseAdminPanel();
+        return true;
+      }
+      if (startConfirmState) {
+        handleConfirmStartReturnHome();
+        return true;
+      }
+      if (worldMapOpen) {
+        handleCloseWorldMap();
+        return true;
+      }
+      if (
+        introPlaying ||
+        Boolean(activeDifficultyIntro) ||
+        Boolean(levelCompleteData) ||
+        Boolean(levelCompleteCelebration) ||
+        Boolean(activeLevelGiftModal) ||
+        Boolean(activeInGameGhostIntro)
+      ) {
+        return true;
+      }
+      if (hud.phase === 'playing') {
+        handlePause();
+        return true;
+      }
+      if (hud.phase === 'paused') {
+        handleResume();
+        return true;
+      }
+      return false;
+    };
+    return () => {
+      delete win.__SWAMP_HANDLE_ANDROID_BACK__;
+    };
+  }, [
+    parentalGate.open,
+    phoenixOfferOpen,
+    dragonIntroModalOpen,
+    worldMapDragonDetailOpen,
+    tutorialGuideOpen,
+    settingsOpen,
+    dailyLoginOpen,
+    progressionOpen,
+    shopOpen,
+    goldOptionsOpen,
+    profileOpen,
+    leaderboardOpen,
+    adminPanelOpen,
+    startConfirmState,
+    worldMapOpen,
+    introPlaying,
+    activeDifficultyIntro,
+    levelCompleteData,
+    levelCompleteCelebration,
+    activeLevelGiftModal,
+    activeInGameGhostIntro,
+    hud.phase,
+    handleCloseParentalGate,
+    handleCloseTutorialGuide,
+    handleCloseSettings,
+    handleCloseDailyLogin,
+    handleCloseProgression,
+    handleCloseShop,
+    handleCloseGoldOptions,
+    handleCloseAdminPanel,
+    handleConfirmStartReturnHome,
+    handleCloseWorldMap,
+    handlePause,
+    handleResume,
   ]);
 
   const activeEquippedEffectId =

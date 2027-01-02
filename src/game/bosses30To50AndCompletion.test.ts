@@ -22,6 +22,7 @@ import {
   startGame,
   stepGame,
 } from './engine';
+import { getHeroAttackPower } from './heroAttack';
 import { MAX_GAME_LEVEL, getLevelConfig } from './levels';
 
 function makeSeededRng(seed: number): () => number {
@@ -36,11 +37,11 @@ test('1. Complete 5-Boss roster, MAX_GAME_LEVEL=50, and Boss-only isolation acro
   assert.equal(MAX_GAME_LEVEL, 50);
 
   const expectedBosses = [
-    { level: 10, tier: 1, kind: 'rare', name: 'RARE GHOST BOSS', maxHp: 50 },
-    { level: 20, tier: 2, kind: 'giant', name: 'DEV GHOST BOSS', maxHp: 100 },
-    { level: 30, tier: 3, kind: 'angry_boss', name: 'ANGRY GHOST BOSS', maxHp: 150 },
-    { level: 40, tier: 4, kind: 'poison_balloon', name: 'POISON BALLOON BOSS', maxHp: 200 },
-    { level: 50, tier: 5, kind: 'swamp_monster', name: 'SWAMP MONSTER BOSS', maxHp: 250 },
+    { level: 10, tier: 1, kind: 'rare', name: 'RARE GHOST BOSS', maxHp: getBossMaxHp(10, 'normal') },
+    { level: 20, tier: 2, kind: 'giant', name: 'DEV GHOST BOSS', maxHp: getBossMaxHp(20, 'normal') },
+    { level: 30, tier: 3, kind: 'angry_boss', name: 'ANGRY GHOST BOSS', maxHp: getBossMaxHp(30, 'normal') },
+    { level: 40, tier: 4, kind: 'poison_balloon', name: 'POISON BALLOON BOSS', maxHp: getBossMaxHp(40, 'normal') },
+    { level: 50, tier: 5, kind: 'swamp_monster', name: 'SWAMP MONSTER BOSS', maxHp: getBossMaxHp(50, 'normal') },
   ] as const;
 
   for (const exp of expectedBosses) {
@@ -81,16 +82,17 @@ test('1. Complete 5-Boss roster, MAX_GAME_LEVEL=50, and Boss-only isolation acro
   }
 });
 
-test('2. Level 30 ANGRY GHOST BOSS (150 HP) & Level 40 POISON BALLOON BOSS (200 HP) exact tap count, miss immunity, and progression', () => {
+test('2. Level 30 ANGRY GHOST BOSS & Level 40 POISON BALLOON BOSS exact tap damage, miss immunity, and progression (Admin L21-50)', () => {
+  const baseDmg = getHeroAttackPower(0);
   const cases = [
-    { level: 30, kind: 'angry_boss', name: 'ANGRY GHOST BOSS', maxHp: 150, nextLevel: 31 },
-    { level: 40, kind: 'poison_balloon', name: 'POISON BALLOON BOSS', maxHp: 200, nextLevel: 41 },
+    { level: 30, kind: 'angry_boss', name: 'ANGRY GHOST BOSS', maxHp: getBossMaxHp(30, 'normal'), nextLevel: 31 },
+    { level: 40, kind: 'poison_balloon', name: 'POISON BALLOON BOSS', maxHp: getBossMaxHp(40, 'normal'), nextLevel: 41 },
   ] as const;
 
   for (const c of cases) {
     const rng = makeSeededRng(c.level * 997);
     const state = createInitialState(1440, 900);
-    startGame(state, rng, c.level);
+    startGame(state, rng, c.level, 'normal', true);
 
     assert.equal(state.level, c.level);
     assert.equal(isBossEncounterActive(state), true);
@@ -103,8 +105,11 @@ test('2. Level 30 ANGRY GHOST BOSS (150 HP) & Level 40 POISON BALLOON BOSS (200 
     assert.equal(bossGhost.boss.maxHp, c.maxHp);
     assert.equal(state.ghosts.filter((g) => !g.isBoss).length, 0);
 
-    // Gradually emerge until prominently visible and tappable
-    for (let i = 0; i < 160; i++) stepGame(state, 0.025, rng);
+    // Gradually emerge until prominently visible and tappable (isolate hero auto-attack for exact manual hit check)
+    for (let i = 0; i < 160; i++) {
+      state.heroAutoAttack.timer = -999;
+      stepGame(state, 0.025, rng);
+    }
     assert.equal(isGhostTappable(bossGhost), true);
     assert.ok(bossGhost.boss.approachProgress <= BOSS_ENGAGE_PROGRESS);
 
@@ -116,17 +121,18 @@ test('2. Level 30 ANGRY GHOST BOSS (150 HP) & Level 40 POISON BALLOON BOSS (200 
     assert.equal(bossGhost.boss.hp, c.maxHp);
 
     const bossSpawn = state.spawnPoints.find((sp) => sp.id === bossGhost.spawnId)!;
-    // maxHp - 1 taps must leave exactly 1 HP
-    for (let hitIdx = 1; hitIdx < c.maxHp; hitIdx++) {
+    const totalHitsNeeded = Math.ceil(c.maxHp / baseDmg);
+    for (let hitIdx = 1; hitIdx < totalHitsNeeded; hitIdx++) {
       const bounds = getGhostVisualBounds(bossGhost, bossSpawn, state.swampMesh);
       const res = handlePointerTap(state, bounds.cx, bounds.hitCy, rng);
       assert.equal(res.hit, true, `L${c.level} tap ${hitIdx} must register`);
       assert.equal(res.bossHit, true);
       assert.equal(res.bossDefeated, false);
-      assert.equal(res.bossHp, c.maxHp - hitIdx);
+      assert.equal(res.bossHp, c.maxHp - hitIdx * baseDmg);
+      state.heroAutoAttack.timer = -999;
       stepGame(state, 0.025, rng);
     }
-    assert.equal(bossGhost.boss.hp, 1);
+    assert.ok(bossGhost.boss.hp > 0 && bossGhost.boss.hp <= baseDmg);
     assert.equal(bossGhost.caught, false);
 
     // Final tap defeats Boss
@@ -158,35 +164,41 @@ test('2. Level 30 ANGRY GHOST BOSS (150 HP) & Level 40 POISON BALLOON BOSS (200 
   }
 });
 
-test('3. Level 50 SWAMP MONSTER BOSS (250 HP) completes the entire game cleanly without advancing to Level 51', () => {
+test('3. Level 50 SWAMP MONSTER BOSS completes the entire game cleanly without advancing to Level 51', () => {
   const rng = makeSeededRng(505099);
+  const baseDmg = getHeroAttackPower(0);
+  const expectedHp = getBossMaxHp(50, 'normal');
   const state = createInitialState(1440, 900);
-  startGame(state, rng, 50, undefined, false);
+  startGame(state, rng, 50, 'normal', true);
 
   assert.equal(state.level, 50);
-  assert.equal(state.isAdminTest, false);
+  assert.equal(state.isAdminTest, true);
   const bossGhost = getActiveBoss(state);
   assert.ok(bossGhost && bossGhost.boss);
   assert.equal(bossGhost.kind, 'swamp_monster');
   assert.equal(bossGhost.boss.name, 'SWAMP MONSTER BOSS');
-  assert.equal(bossGhost.boss.hp, 250);
-  assert.equal(bossGhost.boss.maxHp, 250);
+  assert.equal(bossGhost.boss.hp, expectedHp);
+  assert.equal(bossGhost.boss.maxHp, expectedHp);
 
-  for (let i = 0; i < 160; i++) stepGame(state, 0.025, rng);
+  for (let i = 0; i < 160; i++) {
+    state.heroAutoAttack.timer = -999;
+    stepGame(state, 0.025, rng);
+  }
   const bossSpawn = state.spawnPoints.find((sp) => sp.id === bossGhost.spawnId)!;
 
-  // 249 taps -> 1 HP remaining
-  for (let hitIdx = 1; hitIdx <= 249; hitIdx++) {
+  const totalHitsNeeded = Math.ceil(expectedHp / baseDmg);
+  for (let hitIdx = 1; hitIdx < totalHitsNeeded; hitIdx++) {
     const bounds = getGhostVisualBounds(bossGhost, bossSpawn, state.swampMesh);
     const res = handlePointerTap(state, bounds.cx, bounds.hitCy, rng);
     assert.equal(res.hit, true);
     assert.equal(res.bossDefeated, false);
-    assert.equal(res.bossHp, 250 - hitIdx);
+    assert.equal(res.bossHp, expectedHp - hitIdx * baseDmg);
+    state.heroAutoAttack.timer = -999;
     stepGame(state, 0.025, rng);
   }
-  assert.equal(bossGhost.boss.hp, 1);
+  assert.ok(bossGhost.boss.hp > 0 && bossGhost.boss.hp <= baseDmg);
 
-  // 250th tap defeats Level 50 Boss
+  // Final tap defeats Level 50 Boss
   const finalBounds = getGhostVisualBounds(bossGhost, bossSpawn, state.swampMesh);
   const killRes = handlePointerTap(state, finalBounds.cx, finalBounds.hitCy, rng);
   assert.equal(killRes.bossDefeated, true);
@@ -219,7 +231,7 @@ test('3. Level 50 SWAMP MONSTER BOSS (250 HP) completes the entire game cleanly 
   assert.equal(completedSummary.gameOverReason, 'completed');
   assert.equal(completedSummary.levelReached, 50);
   assert.equal(completedSummary.score, scoreAfterKill);
-  assert.equal(completedSummary.isAdminTest, false);
+  assert.equal(completedSummary.isAdminTest, true);
   assert.ok(completedSummary.earnedXp >= 0);
   assert.ok(completedSummary.earnedCoins >= 0);
 
@@ -232,15 +244,16 @@ test('4. Boss Timer Expiration Rule: reaching 0s during any Boss encounter NEVER
   for (const bossLevel of [10, 20, 30, 40, 50]) {
     const rng = makeSeededRng(bossLevel * 1234);
     const state = createInitialState(1280, 720);
-    startGame(state, rng, bossLevel);
+    startGame(state, rng, bossLevel, 'normal', bossLevel > 20);
 
     const boss = getActiveBoss(state);
     assert.ok(boss && boss.boss);
     const maxHp = boss.boss.maxHp;
 
-    // Force timer near 0 and step well past 0 (12 full seconds)
+    // Force timer near 0 and step well past 0 (12 full seconds) while isolating Hero auto-attack
     state.timeRemaining = 0.25;
     for (let i = 0; i < 480; i++) {
+      state.heroAutoAttack.timer = -999;
       const ev = stepGame(state, 0.025, rng);
       assert.equal(ev.endedRound, false, `L${bossLevel} Boss timer hitting 0 must NEVER end the run`);
     }

@@ -199,3 +199,45 @@ test('Core shop economy flows (items, chests, daily deals, helpers) remain 100% 
   assert.equal(upgRes.ok, true);
   assert.equal(upgRes.wallet.helperLevels[firstClassic.id], 2);
 });
+
+test('UI/UX polish preserves responsive grid containment, high-contrast gold buttons, modal Escape close, and 2x Boss HP scaling', () => {
+  const indexCss = readSource('src/index.css');
+  const worldMapSrc = readSource('src/components/WorldMapView.tsx');
+  const shopSrc = readSource('src/components/GhostShopModal.tsx');
+  const progressionSrc = readSource('src/components/ProgressionHubModal.tsx');
+  const phoenixSrc = readSource('src/components/PhoenixOfferModal.tsx');
+  const dragonSrc = readSource('src/components/DragonOfferModal.tsx');
+  const rendererSrc = readSource('src/game/renderer.ts');
+
+  // High-contrast dark ink on bright yellow gold buttons
+  const goldBtnBlock = indexCss.slice(
+    indexCss.indexOf('.swamp-theme-btn-gold {'),
+    indexCss.indexOf('.swamp-theme-btn-gold:hover')
+  );
+  assert.ok(
+    goldBtnBlock.includes('color: #241305;'),
+    '.swamp-theme-btn-gold must use high-contrast dark espresso text'
+  );
+
+  // World Map top bar fits 360px cleanly without clipping Settings
+  const topBarIdx = worldMapSrc.indexOf('data-testid="world-map-top-bar"');
+  const topBarSnippet = worldMapSrc.slice(topBarIdx, topBarIdx + 3600);
+  assert.ok(
+    topBarSnippet.includes('h-[34px] w-[34px] min-[390px]:h-[36px]'),
+    'World Map header icon buttons must scale cleanly for 360px screens'
+  );
+
+  // Shop 4x4 Dragon card preserves Sv.5 price tag and uniform CTA bottom alignment
+  assert.ok(shopSrc.includes('data-testid="shop-dragon-level5-price-tag"'));
+  assert.ok(shopSrc.includes('mt-auto w-full py-0.5 sm:py-1'));
+
+  // Escape key dismissal registered across ProgressionHub, PhoenixOffer, and DragonOffer modals
+  assert.ok(progressionSrc.includes("if (e.key !== 'Escape') return;"));
+  assert.ok(phoenixSrc.includes("if (e.key === 'Escape' && !billingBusy)"));
+  assert.ok(dragonSrc.includes("if (e.key === 'Escape' && !billingBusy)"));
+
+  // Boss HP medallion & panel safely handle 4-6 digit 2x Boss HP values
+  assert.ok(rendererSrc.includes('digitLen >= 5 ? 0.56 : digitLen === 4 ? 0.68'));
+  assert.ok(rendererSrc.includes('ctx.fillText(hpLabel, panelX + panelW - padX, textY, hpMaxW)'));
+});
+

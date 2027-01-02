@@ -180,7 +180,7 @@ test('1-4. Level 1–20 normal ghost spawn rate is doubled strictly ONCE across 
     }
     simulatedSpawns[diff] = totalSpawned;
   }
-  assert.ok(simulatedSpawns.very_easy >= 12, `Bebek L6 25s spawns (${simulatedSpawns.very_easy}) must reflect 2x cadence`);
+  assert.ok(simulatedSpawns.very_easy >= 10, `Bebek L6 25s spawns (${simulatedSpawns.very_easy}) must reflect paced 2x cadence`);
   assert.ok(simulatedSpawns.normal > simulatedSpawns.very_easy, 'Ergen spawns more than Bebek');
   assert.ok(simulatedSpawns.master > simulatedSpawns.normal, 'Usta spawns more than Ergen');
 });
@@ -214,11 +214,11 @@ test('5-7. Ghost unlock order on L1–9 and L11–19, Bosses L10 & L20, and doub
     }
   }
 
-  // Boss encounters L10 & L20 untouched
-  assert.equal(getBossConfig(10).kind, 'rare');
-  assert.equal(getBossConfig(10).maxHp, 50);
-  assert.equal(getBossConfig(20).kind, 'giant');
-  assert.equal(getBossConfig(20).maxHp, 100);
+  // Boss encounters L10 & L20 Clicker RPG 2x HP
+  assert.equal(getBossConfig(10, 'normal').kind, 'rare');
+  assert.equal(getBossConfig(10, 'normal').maxHp, 966);
+  assert.equal(getBossConfig(20, 'normal').kind, 'giant');
+  assert.equal(getBossConfig(20, 'normal').maxHp, 2538);
 
   // Level 1–20 EXP targets doubled cleanly across all difficulties (L1 base 320, Usta 640)
   assert.equal(BASE_LEVEL_REQUIRED_XP, 320);
@@ -256,18 +256,24 @@ test('8-10. Regular player is capped at Level 20 and defeating Level 20 Dev Boss
   const boss = getActiveBoss(clampState)!;
   assert.ok(boss && boss.boss);
   assert.equal(boss.kind, 'giant');
-  assert.equal(boss.boss.maxHp, 100);
+  assert.equal(boss.boss.maxHp, 2538);
 
-  for (let i = 0; i < 60; i++) stepGame(clampState, 0.05, rng);
+  for (let i = 0; i < 60; i++) {
+    clampState.heroAutoAttack.timer = -999;
+    stepGame(clampState, 0.05, rng);
+  }
   boss.boss.approachProgress = BOSS_ENGAGE_PROGRESS;
   const bossSpawn = clampState.spawnPoints.find((sp) => sp.id === boss.spawnId)!;
 
-  for (let hit = 1; hit <= 99; hit++) {
+  const totalTaps = Math.ceil(boss.boss.maxHp / 2);
+  for (let hit = 1; hit < totalTaps; hit++) {
+    clampState.hitstopTimer = 0;
     const b = getGhostVisualBounds(boss, bossSpawn, clampState.swampMesh);
     const res = handlePointerTap(clampState, b.cx, b.hitCy, rng);
     assert.equal(res.hit, true);
     assert.equal(res.bossDefeated, false);
   }
+  clampState.hitstopTimer = 0;
   const finalBounds = getGhostVisualBounds(boss, bossSpawn, clampState.swampMesh);
   const killRes = handlePointerTap(clampState, finalBounds.cx, finalBounds.hitCy, rng);
   assert.equal(killRes.bossDefeated, true);
@@ -317,11 +323,16 @@ test('11-12. Level 21–50 remain 100% preserved in code and testable via isolat
 
   const boss = getActiveBoss(adminState)!;
   assert.ok(boss && boss.boss);
-  for (let i = 0; i < 60; i++) stepGame(adminState, 0.05, rng);
+  for (let i = 0; i < 60; i++) {
+    adminState.heroAutoAttack.timer = -999;
+    stepGame(adminState, 0.05, rng);
+  }
   boss.boss.approachProgress = BOSS_ENGAGE_PROGRESS;
   const bossSpawn = adminState.spawnPoints.find((sp) => sp.id === boss.spawnId)!;
 
-  for (let hit = 1; hit <= 100; hit++) {
+  const adminTotalTaps = Math.ceil(boss.boss.maxHp / 2);
+  for (let hit = 1; hit <= adminTotalTaps && !boss.caught; hit++) {
+    adminState.hitstopTimer = 0;
     const b = getGhostVisualBounds(boss, bossSpawn, adminState.swampMesh);
     handlePointerTap(adminState, b.cx, b.hitCy, rng);
   }

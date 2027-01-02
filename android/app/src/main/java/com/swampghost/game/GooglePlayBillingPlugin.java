@@ -62,6 +62,13 @@ public class GooglePlayBillingPlugin extends Plugin implements PurchasesUpdatedL
 
     @Override
     protected void handleOnDestroy() {
+        finishPendingLaunch(
+            "ERROR",
+            BillingClient.BillingResponseCode.SERVICE_DISCONNECTED,
+            "Activity destroyed before billing flow finished",
+            null
+        );
+        cachedProducts.clear();
         if (billingClient != null && billingClient.isReady()) {
             billingClient.endConnection();
         }

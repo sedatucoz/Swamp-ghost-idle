@@ -64,12 +64,12 @@ function forceSingleGhostEscape(state: ReturnType<typeof createInitialState>): v
 // =========================================================================
 // CHECK 1: Exact Escaped Ghost Limits for All 5 Difficulties
 // =========================================================================
-test('1. Each difficulty starts with 3 lives, deducts 1 life & resets counter per quota (50/40/30/20/10), and ends on 3rd life loss', () => {
+test('1. Each difficulty starts with 3 lives, deducts 1 life & resets counter per quota (50/40/20/20/10), and ends on 3rd life loss', () => {
   const expectedLimits: Record<DifficultyId, number> = {
-    very_easy: 50, // BEBEK
-    easy: 40,      // ÇOCUK
-    normal: 30,    // ERGEN
-    hard: 20,      // YETİŞKİN
+    very_easy: 50, // KOLAY (Bebek)
+    easy: 40,      // KOLAY (Çocuk)
+    normal: 20,    // NORMAL
+    hard: 20,      // NORMAL (Yetişkin)
     master: 10,    // USTA
   };
 
@@ -392,12 +392,13 @@ test('5. Life drops have exact ultra-rare per-ghost rates, require tap-to-collec
   assert.equal(tap2.collectedDrop, undefined);
   assert.equal(state.lives, 3, 'Life drop must never be collected twice or exceed 3');
 
-  // Uncollected drop disappears after SWAMP_DROP_LIFETIME_SEC (stepGame clamps dt to 0.05s)
+  // Uncollected drop disappears after easy difficulty drop lifetime (12s)
   state.lives = 2;
   const expiringDrop = spawnDropItem(state, 'life', 620, 480, 1, 778);
   assert.ok(state.drops.some((d) => d.id === expiringDrop.id));
-  for (let i = 0; i < Math.ceil((SWAMP_DROP_LIFETIME_SEC + 0.5) / 0.05); i++) {
+  for (let i = 0; i < Math.ceil((expiringDrop.maxLife + 0.5) / 0.05); i++) {
     state.timeRemaining = 50;
+    state.heroAutoAttack.timer = -999;
     stepGame(state, 0.05, () => 0.5);
   }
   assert.equal(
@@ -409,25 +410,25 @@ test('5. Life drops have exact ultra-rare per-ghost rates, require tap-to-collec
 });
 
 // =========================================================================
-// CHECK 6 & 7: Gold Drop Per-Ghost Rates, Gradual Level Scaling & 25% Hard Cap
+// CHECK 6 & 7: Gold Drop Per-Ghost Rates, Gradual Level Scaling & 12.5% Hard Cap
 // =========================================================================
-test('6 & 7. Gold drop probabilities differ by ghost type, scale gradually with level, and NEVER exceed 25%', () => {
+test('6 & 7. Gold drop probabilities differ by ghost type, scale gradually with level, and NEVER exceed 12.5%', () => {
   const expectedGoldBase: Record<GhostKind, number> = {
-    normal: 0.02,
-    small: 0.015,
-    tall: 0.025,
-    fat: 0.03,
-    approacher: 0.02,
-    rare: 0.07,
-    giant: 0.05,
-    scary: 0.03,
-    scholar: 0.04,
-    fiery: 0.035,
-    prankster: 0.04,
-    wealthy: 0.12,
-    angry_boss: 0.08,
-    poison_balloon: 0.09,
-    swamp_monster: 0.1,
+    normal: 0.004,
+    small: 0.003,
+    tall: 0.005,
+    fat: 0.006,
+    approacher: 0.004,
+    rare: 0.0175,
+    giant: 0.0125,
+    scary: 0.006,
+    scholar: 0.008,
+    fiery: 0.007,
+    prankster: 0.008,
+    wealthy: 0.0275,
+    angry_boss: 0.02,
+    poison_balloon: 0.0225,
+    swamp_monster: 0.025,
   };
 
   // Exact base rates at Level 1
@@ -450,16 +451,16 @@ test('6 & 7. Gold drop probabilities differ by ghost type, scale gradually with 
   assert.equal(getGoldDropLevelMultiplier(31), 2.0);
   assert.equal(getGoldDropLevelMultiplier(99), 2.0);
 
-  // Monotonic non-decreasing with level AND strictly <= 25% hard cap for ALL ghosts
-  assert.equal(GOLD_DROP_MAX_CAP, 0.25);
+  // Monotonic non-decreasing with level AND strictly <= 12.5% hard cap for ALL ghosts
+  assert.equal(GOLD_DROP_MAX_CAP, 0.125);
   for (const kind of Object.keys(expectedGoldBase) as GhostKind[]) {
     let prev = 0;
     for (const lvl of [1, 5, 6, 10, 11, 15, 16, 20, 21, 30, 31, 60, 200]) {
       const rate = getEffectiveGoldDropRate(kind, lvl);
       assert.ok(rate >= prev, `${kind} gold rate must not decrease at level ${lvl}`);
       assert.ok(
-        rate <= 0.25 + 1e-12,
-        `${kind} gold rate at level ${lvl} (${rate}) must never exceed 25% cap`
+        rate <= 0.125 + 1e-12,
+        `${kind} gold rate at level ${lvl} (${rate}) must never exceed 12.5% cap`
       );
       prev = rate;
     }
@@ -499,14 +500,15 @@ test('8. Multi-tap ghosts (Giant, Scary, Boss) never roll drops on intermediate 
 
   const giant = spawnRandomGhost(state, () => 0.5, false, 'giant', 'emerge');
   assert.ok(giant);
-  assert.equal(giant.maxHp, 4);
+  assert.ok(giant.maxHp >= 4, 'Giant Ghost must have multi-hit Clicker RPG HP');
   giant.lifecycle = 'hovering';
   giant.emergeProgress = 1;
   const gSp = state.spawnPoints.find((s) => s.id === giant.spawnId)!;
   const gBounds = getGhostVisualBounds(giant, gSp, state.swampMesh);
 
-  // First 3 hits are intermediate partial hits: ZERO drops, ZERO XP, ZERO captures
-  for (let i = 0; i < 3; i++) {
+  // Intermediate partial hits: ZERO drops, ZERO XP, ZERO captures
+  const totalGiantTaps = Math.ceil(giant.maxHp / 2);
+  for (let i = 0; i < totalGiantTaps - 1; i++) {
     const res = handlePointerTap(state, gBounds.cx, gBounds.hitCy, alwaysDropRng);
     assert.equal(res.partialHit, true);
     assert.equal(state.drops.length, 0, `Intermediate hit #${i + 1} must NOT spawn any drop`);
@@ -514,7 +516,7 @@ test('8. Multi-tap ghosts (Giant, Scary, Boss) never roll drops on intermediate 
     assert.equal(state.caughtCount, 0);
   }
 
-  // 4th (final) hit kills Giant Ghost and rolls drops strictly ONCE
+  // Final hit kills Giant Ghost and rolls life drop strictly ONCE (normal ghosts use guaranteed kill gold)
   const lethalRes = handlePointerTap(state, gBounds.cx, gBounds.hitCy, alwaysDropRng);
   assert.equal(lethalRes.hit, true);
   assert.equal(lethalRes.partialHit, undefined);
@@ -527,16 +529,16 @@ test('8. Multi-tap ghosts (Giant, Scary, Boss) never roll drops on intermediate 
   );
   assert.equal(
     state.drops.filter((d) => d.sourceGhostId === giant.id && d.kind === 'gold').length,
-    1,
-    'Final capture rolls at most 1 gold drop'
+    0,
+    'Normal ghosts award guaranteed kill gold directly and spawn 0 gold drops'
   );
 
   // Extra tap on the already-dying Giant Ghost does nothing
   const extraTap = handlePointerTap(state, gBounds.cx, gBounds.hitCy, alwaysDropRng);
   assert.equal(extraTap.ghostKind, undefined);
-  assert.equal(state.drops.filter((d) => d.sourceGhostId === giant.id).length, 2);
+  assert.equal(state.drops.filter((d) => d.sourceGhostId === giant.id).length, 1);
 
-  // Test Rich Ghost ('wealthy'): pays direct coins (5..10) on capture and does NOT spawn duplicate gold drop
+  // Test Rich Ghost ('wealthy'): pays guaranteed direct coins on capture and does NOT spawn duplicate gold drop
   state.drops = [];
   state.ghosts = [];
   state.spawnPoints = [];
@@ -547,9 +549,14 @@ test('8. Multi-tap ghosts (Giant, Scary, Boss) never roll drops on intermediate 
   wealthy.emergeProgress = 1;
   const wSp = state.spawnPoints.find((s) => s.id === wealthy.spawnId)!;
   const wBounds = getGhostVisualBounds(wealthy, wSp, state.swampMesh);
-  const wRes = handlePointerTap(state, wBounds.cx, wBounds.hitCy, alwaysDropRng);
+  let wRes = handlePointerTap(state, wBounds.cx, wBounds.hitCy, alwaysDropRng);
+  for (let i = 0; i < 40 && !wealthy.caught; i++) {
+    state.hitstopTimer = 0;
+    wRes = handlePointerTap(state, wBounds.cx, wBounds.hitCy, alwaysDropRng);
+  }
   assert.equal(wRes.hit, true);
-  assert.ok((wRes.coinsAwarded ?? 0) >= 5 && (wRes.coinsAwarded ?? 0) <= 10);
+  assert.equal(wealthy.caught, true);
+  assert.ok((wRes.coinsAwarded ?? 0) > 0, 'Rich Ghost awards positive direct gold on capture');
   assert.equal(
     state.drops.filter((d) => d.sourceGhostId === wealthy.id && d.kind === 'gold').length,
     0,
@@ -568,6 +575,7 @@ test('8. Multi-tap ghosts (Giant, Scary, Boss) never roll drops on intermediate 
   bossState.spawnPoints = [];
   bossState.poolSurfaces = [];
   bossState.spawnCooldown = 999;
+  bossState.heroAutoAttack.timer = -999;
   const boss = spawnBossForLevel(bossState, () => 0.5);
   assert.ok(boss && boss.boss);
   boss.emergeProgress = 1;
@@ -575,24 +583,26 @@ test('8. Multi-tap ghosts (Giant, Scary, Boss) never roll drops on intermediate 
   const bSp = bossState.spawnPoints.find((s) => s.id === boss.spawnId)!;
 
   const totalHp = boss.boss.maxHp;
-  for (let i = 0; i < totalHp - 1; i++) {
+  const totalBossTaps = Math.ceil(totalHp / 2);
+  for (let i = 0; i < totalBossTaps - 1; i++) {
+    bossState.hitstopTimer = 0;
     const bBounds = getGhostVisualBounds(boss, bSp, bossState.swampMesh);
     const hit = handlePointerTap(bossState, bBounds.cx, bBounds.hitCy, alwaysDropRng);
     assert.equal(hit.bossHit, true);
     assert.equal(hit.bossDefeated, false);
     assert.equal(bossState.drops.length, 0, `Boss intermediate hit #${i + 1} must spawn 0 drops`);
   }
+  bossState.hitstopTimer = 0;
+  bossState.lives = 2;
   const finalBounds = getGhostVisualBounds(boss, bSp, bossState.swampMesh);
   const kill = handlePointerTap(bossState, finalBounds.cx, finalBounds.hitCy, alwaysDropRng);
   assert.equal(kill.bossDefeated, true);
+  assert.equal(bossState.dropRolledGhostIds.has(boss.id), true, 'Boss defeat rolls capture drops once');
   assert.equal(
-    bossState.drops.filter((d) => d.sourceGhostId === boss.id && d.kind === 'gold').length,
-    1,
-    'Boss defeat rolls at most 1 gold drop'
+    bossState.drops.length,
+    0,
+    'Boss defeat auto-collects all floor drops before freezing level-complete stats'
   );
-  assert.equal(
-    bossState.drops.filter((d) => d.sourceGhostId === boss.id && d.kind === 'life').length,
-    1,
-    'Boss defeat rolls at most 1 life drop'
-  );
+  assert.equal(bossState.lives, 3, 'Auto-collected Boss life drop restores +1 life cleanly');
+  assert.ok(bossState.levelEarnedCoins > 0, 'Auto-collected Boss gold drop credits levelEarnedCoins');
 });

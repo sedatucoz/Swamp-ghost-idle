@@ -62,12 +62,12 @@ test('1. Combo X2 active indicator sits above bottom-left Combo HUD, is non-bloc
     'Combo X2 badge must clearly tell the player Combo X2 is active'
   );
   assert.ok(
-    hudSrc.includes('Kombo sistemi aktif'),
-    'Combo X2 badge must clearly communicate that the combo system is active'
+    hudSrc.includes('hud.comboMultiplier >= 2'),
+    'Combo X2 badge must only show when comboMultiplier reaches x2'
   );
   assert.ok(
-    hudSrc.includes('pointer-events-none absolute bottom-full'),
-    'Combo X2 badge must sit directly above the bottom-left Combo HUD and remain non-blocking'
+    hudSrc.includes('swamp-modal-enter pointer-events-none'),
+    'Combo X2 badge must remain non-blocking over the playfield'
   );
 
   // Level 3 tutorial aligns with real Combo X2 activation

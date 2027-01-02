@@ -2,10 +2,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   BOSS_DEFEAT_BANNER_DURATION,
-  BOSS_ESCAPE_PROGRESS,
+  BOSS_ENGAGE_PROGRESS,
   getBossConfig,
+  getBossMaxHp,
   isBossLevel,
 } from './boss';
+import { getRegularGhostMaxHp, HERO_BASE_ATTACK_POWER } from './heroAttack';
 import {
   CHARACTER_REGISTRY,
   REGULAR_DEFEATED_BOSS_CONFIGS,
@@ -76,66 +78,78 @@ test('1. Levels 1-9 strictly spawn ONLY the 5 original regular ghosts; Levels 11
     }
   }
 
-  // Levels 11-19: scary, scholar, fiery, prankster, wealthy ALL unlock together at Level 11
-  const l11Pack = ['scary', 'scholar', 'fiery', 'prankster', 'wealthy'] as const;
-  for (const kind of l11Pack) {
-    assert.equal(NEW_GHOST_UNLOCK_LEVELS[kind], 11);
-    assert.equal(getCharacterDefinition(kind).unlockLevel, 11);
+  // Levels 11-15: scholar, scary, fiery, prankster, wealthy unlock gradually 1 per level
+  const l11Pack = [
+    ['scholar', 11],
+    ['scary', 12],
+    ['fiery', 13],
+    ['prankster', 14],
+    ['wealthy', 15],
+  ] as const;
+  for (const [kind, unlockLvl] of l11Pack) {
+    assert.equal(NEW_GHOST_UNLOCK_LEVELS[kind], unlockLvl);
+    assert.equal(getCharacterDefinition(kind).unlockLevel, unlockLvl);
   }
   const w11 = defaultCharacterManager.getWeightsForLevel(11);
-  for (const kind of l11Pack) {
-    assert.ok(w11[kind] > 0, `Level 11 must unlock '${kind}' immediately`);
-  }
+  assert.ok(w11.scholar > 0, 'Level 11 must unlock scholar immediately');
   assert.equal(w11.giant, 0, 'Dev Ghost must NEVER appear on Levels 11-19');
+  const w15 = defaultCharacterManager.getWeightsForLevel(15);
+  for (const [kind] of l11Pack) {
+    assert.ok(w15[kind] > 0, `Level 15 must include '${kind}' in second group pool`);
+  }
 
-  // Zero single-ghost unlock banners on Levels 6-9 and Levels 12-49 (L1 has welcome intro, L2-5 have ghost intros, L11 has 2nd group intro)
+  // Zero legacy single-ghost popups on Levels 7-9 and 16-49 (L6 shows group_unlock)
   const state = createInitialState(1280, 720);
-  for (const level of [6, 7, 8, 9, 12, 13, 14, 15, 16, 19, 21, 31, 41]) {
-    startGame(state, rng, level, 'normal');
+  for (const level of [7, 8, 9, 16, 19, 21, 31, 41]) {
+    startGame(state, rng, level, 'normal', level > 20);
     assert.equal(state.newGhostUnlockInfo, null, `Level ${level} must never trigger single-ghost unlock popup`);
     assert.equal(getHudSnapshot(state).newGhostUnlock, null);
     assert.equal(getLevelConfig(level).unlockNotice, null, `Level ${level} must not emit regular unlock notice`);
   }
-  // Level 11 triggers the one-time Second Ghost Group intro (not a single-ghost popup)
+  // Level 11 triggers scholar ghost_unlock intro
   startGame(state, rng, 11, 'normal');
-  assert.equal(state.newGhostUnlockInfo, null);
-  assert.equal(getHudSnapshot(state).levelIntro?.variant, 'group_unlock');
+  assert.equal(getHudSnapshot(state).levelIntro?.variant, 'ghost_unlock');
+  assert.equal(getHudSnapshot(state).levelIntro?.ghostKind, 'scholar');
 });
 
-test('2. All 5 Milestone Bosses have exact HP (50..250) and exact Base Score (150..750), and Level 50 completes the game', () => {
+test('2. All 5 Milestone Bosses have Clicker RPG scaled HP and exact Base Score (150..750), and Level 50 completes the game', () => {
   assert.equal(MAX_GAME_LEVEL, 50);
   const expected = [
-    { level: 10, kind: 'rare', name: 'RARE GHOST BOSS', maxHp: 50, baseScore: 150 },
-    { level: 20, kind: 'giant', name: 'DEV GHOST BOSS', maxHp: 100, baseScore: 300 },
-    { level: 30, kind: 'angry_boss', name: 'ANGRY GHOST BOSS', maxHp: 150, baseScore: 450 },
-    { level: 40, kind: 'poison_balloon', name: 'POISON BALLOON BOSS', maxHp: 200, baseScore: 600 },
-    { level: 50, kind: 'swamp_monster', name: 'SWAMP MONSTER BOSS', maxHp: 250, baseScore: 750 },
+    { level: 10, kind: 'rare', name: 'RARE GHOST BOSS', baseScore: 150 },
+    { level: 20, kind: 'giant', name: 'DEV GHOST BOSS', baseScore: 300 },
+    { level: 30, kind: 'angry_boss', name: 'ANGRY GHOST BOSS', baseScore: 450 },
+    { level: 40, kind: 'poison_balloon', name: 'POISON BALLOON BOSS', baseScore: 600 },
+    { level: 50, kind: 'swamp_monster', name: 'SWAMP MONSTER BOSS', baseScore: 750 },
   ] as const;
 
   for (const spec of expected) {
-    const cfg = getBossConfig(spec.level);
+    const expectedHp = getBossMaxHp(spec.level, 'very_easy');
+    const cfg = getBossConfig(spec.level, 'very_easy');
     assert.equal(cfg.kind, spec.kind);
     assert.equal(cfg.name, spec.name);
-    assert.equal(cfg.maxHp, spec.maxHp);
+    assert.equal(cfg.maxHp, expectedHp);
     assert.equal(cfg.baseRewardPoints, spec.baseScore);
 
     // Verify exact base score award on very_easy difficulty (1.0x) with 0 streak (1.0x combo)
     const rng = makeSeededRng(spec.level * 313);
     const state = createInitialState(1440, 900);
-    startGame(state, rng, spec.level, 'very_easy');
-    for (let i = 0; i < 80; i++) stepGame(state, 0.025, rng);
+    startGame(state, rng, spec.level, 'very_easy', spec.level > 20);
+    for (let i = 0; i < 80; i++) {
+      state.heroAutoAttack.timer = -999;
+      stepGame(state, 0.025, rng);
+    }
 
     const boss = getActiveBoss(state)!;
     assert.ok(boss && boss.boss);
-    assert.equal(boss.boss.maxHp, spec.maxHp);
+    assert.equal(boss.boss.maxHp, expectedHp);
     const sp = state.spawnPoints.find((p) => p.id === boss.spawnId)!;
 
-    // Hit 1: reduces HP by 1, does NOT increment combo, does NOT award Boss defeat score
+    // Hit 1: reduces HP by HERO_BASE_ATTACK_POWER (2), does NOT increment combo, does NOT award Boss defeat score
     const b1 = getGhostVisualBounds(boss, sp, state.swampMesh);
     const h1 = handlePointerTap(state, b1.cx, b1.hitCy, rng);
     assert.equal(h1.bossHit, true);
     assert.equal(h1.bossDefeated, false);
-    assert.equal(h1.bossHp, spec.maxHp - 1);
+    assert.equal(h1.bossHp, expectedHp - HERO_BASE_ATTACK_POWER);
     assert.equal(state.streak, 0, 'Boss partial hit must NOT count as a combo capture');
     assert.equal(state.score, 0, 'Boss partial hit must NOT award score');
 
@@ -152,30 +166,24 @@ test('2. All 5 Milestone Bosses have exact HP (50..250) and exact Base Score (15
   }
 });
 
-test('3. Defeated Bosses return as rare regular ghosts with exact 5% independent probability, strict unlock/defeat gating, separate regular HP/points, and Swamp Monster strictly Boss-only', () => {
+test('3. Defeated Bosses return as rare regular ghosts with exact 5% independent probability, strict unlock/defeat gating, separate regular HP/points, and Dev/Swamp Monster strictly Boss-only', () => {
   // Verify immutable regular defeated-Boss configuration table
   assert.deepEqual(REGULAR_DEFEATED_BOSS_CONFIGS.rare, {
     kind: 'rare',
     bossLevel: 10,
-    unlockLevel: 11,
+    unlockLevel: 15,
     requiredHits: 2,
     basePoints: 35,
     spawnChance: 0.05,
     enabled: true,
   });
-  assert.deepEqual(REGULAR_DEFEATED_BOSS_CONFIGS.giant, {
-    kind: 'giant',
-    bossLevel: 20,
-    unlockLevel: 21,
-    requiredHits: 4,
-    basePoints: 60,
-    spawnChance: 0.05,
-    enabled: true,
-  });
+  assert.equal(REGULAR_DEFEATED_BOSS_CONFIGS.giant.enabled, false);
+  assert.equal(REGULAR_DEFEATED_BOSS_CONFIGS.giant.spawnChance, 0);
+  assert.equal(CHARACTER_REGISTRY.giant.bossOnly, true);
   assert.deepEqual(REGULAR_DEFEATED_BOSS_CONFIGS.angry_boss, {
     kind: 'angry_boss',
     bossLevel: 30,
-    unlockLevel: 31,
+    unlockLevel: 35,
     requiredHits: 3,
     basePoints: 45,
     spawnChance: 0.05,
@@ -184,7 +192,7 @@ test('3. Defeated Bosses return as rare regular ghosts with exact 5% independent
   assert.deepEqual(REGULAR_DEFEATED_BOSS_CONFIGS.poison_balloon, {
     kind: 'poison_balloon',
     bossLevel: 40,
-    unlockLevel: 41,
+    unlockLevel: 45,
     requiredHits: 3,
     basePoints: 50,
     spawnChance: 0.05,
@@ -193,7 +201,7 @@ test('3. Defeated Bosses return as rare regular ghosts with exact 5% independent
   assert.equal(REGULAR_DEFEATED_BOSS_CONFIGS.swamp_monster.enabled, false);
   assert.equal(CHARACTER_REGISTRY.swamp_monster.bossOnly, true);
 
-  // Verify independent 5% weight normalization across progressive Boss defeat states
+  // Verify independent 5% weight normalization across progressive Boss defeat states (outside isolated L11-19 band)
   const allDefeated = {
     rare: true,
     giant: true,
@@ -214,24 +222,25 @@ test('3. Defeated Bosses return as rare regular ghosts with exact 5% independent
         assert.equal(prob, 0, `L${level} '${kind}' must be 0%`);
       }
     }
+    assert.equal(weights.giant, 0, `L${level} giant (Dev Ghost) must ALWAYS be 0% as regular`);
     assert.equal(weights.swamp_monster, 0, `L${level} swamp_monster must ALWAYS be 0%`);
   };
 
-  checkExact5Pct(11, ['rare']);
-  checkExact5Pct(19, ['rare']);
-  checkExact5Pct(21, ['rare', 'giant']);
-  checkExact5Pct(31, ['rare', 'giant', 'angry_boss']);
-  checkExact5Pct(41, ['rare', 'giant', 'angry_boss', 'poison_balloon']);
-  checkExact5Pct(49, ['rare', 'giant', 'angry_boss', 'poison_balloon']);
+  checkExact5Pct(15, []); // Isolated L11-19 Second Group band
+  checkExact5Pct(21, ['rare']);
+  checkExact5Pct(35, ['rare', 'angry_boss']);
+  checkExact5Pct(45, ['rare', 'angry_boss', 'poison_balloon']);
+  checkExact5Pct(49, ['rare', 'angry_boss', 'poison_balloon']);
 
   // Verify strict separation of Regular HP & Points vs Boss HP & Points + zero Boss HUD/victory
   const rng = makeSeededRng(414141);
   const state = createInitialState(1280, 720);
   setDefeatedBosses(state, allDefeated);
-  startGame(state, rng, 45, 'normal');
+  startGame(state, rng, 45, 'normal', true);
 
   for (const kind of REGULAR_DEFEATED_BOSS_KINDS) {
     const expectedCfg = REGULAR_DEFEATED_BOSS_CONFIGS[kind];
+    const expectedRegularHp = getRegularGhostMaxHp(kind, 45, 'defeated_boss', 'normal');
     state.ghosts = [];
     state.spawnPoints = [];
     state.poolSurfaces = [];
@@ -241,8 +250,8 @@ test('3. Defeated Bosses return as rare regular ghosts with exact 5% independent
     assert.ok(g, `Should spawn regular '${kind}'`);
     assert.equal(g.isBoss, undefined);
     assert.equal(g.boss, undefined);
-    assert.equal(g.hp, expectedCfg.requiredHits, `Regular '${kind}' must have ${expectedCfg.requiredHits} HP (NOT Boss HP)`);
-    assert.equal(g.maxHp, expectedCfg.requiredHits);
+    assert.equal(g.hp, expectedRegularHp, `Regular '${kind}' must use Clicker RPG regular HP (NOT Boss HP)`);
+    assert.equal(g.maxHp, expectedRegularHp);
     assert.equal(isBossEncounterActive(state), false);
     assert.equal(getHudSnapshot(state).boss, null);
 
@@ -250,13 +259,14 @@ test('3. Defeated Bosses return as rare regular ghosts with exact 5% independent
     g.emergeProgress = 1;
     const sp = state.spawnPoints.find((p) => p.id === g.spawnId)!;
 
-    for (let tap = 1; tap < expectedCfg.requiredHits; tap++) {
+    const totalTaps = Math.ceil(expectedRegularHp / HERO_BASE_ATTACK_POWER);
+    for (let tap = 1; tap < totalTaps; tap++) {
       const b = getGhostVisualBounds(g, sp, state.swampMesh);
       const r = handlePointerTap(state, b.cx, b.hitCy, rng);
       assert.equal(r.hit, true);
       assert.equal(r.partialHit, true);
       assert.equal(r.bossHit, undefined);
-      assert.equal(g.hp, expectedCfg.requiredHits - tap);
+      assert.equal(g.hp, expectedRegularHp - tap * HERO_BASE_ATTACK_POWER);
     }
 
     const bf = getGhostVisualBounds(g, sp, state.swampMesh);
@@ -273,86 +283,91 @@ test('3. Defeated Bosses return as rare regular ghosts with exact 5% independent
   assert.equal(spawnAdminRegularGhost(state, 'swamp_monster', rng), null);
 });
 
-test('4. Boss Escape Mechanic (ALL 5 Bosses): crossing lower swamp boundary increments missedCount by exact 1, resets combo, preserves Boss HP, re-emerges cleanly, and triggers Game Over at escape limit', () => {
+test('4. Foreground Boss Attack Mechanic (ALL 5 Bosses): Boss stays in foreground, increments missedCount by exact 1 per attack, resets combo, preserves Boss HP, and triggers Game Over at escape limit', () => {
   for (const bossLevel of [10, 20, 30, 40, 50] as const) {
     const rng = makeSeededRng(bossLevel * 707);
     const state = createInitialState(1280, 720);
-    // Use master difficulty (maxEscapedGhosts = 10) to verify both single escape & Game Over at limit
-    startGame(state, rng, bossLevel, 'master');
+    // Use master difficulty (maxEscapedGhosts = 10) to verify both single attack & Game Over at limit
+    startGame(state, rng, bossLevel, 'master', bossLevel > 20);
     const boss = getActiveBoss(state)!;
     assert.ok(boss && boss.boss);
     const initialMaxHp = boss.boss.maxHp;
 
-    // Emerge & deal 3 taps so HP is non-full (verify HP is strictly preserved across escape!)
-    for (let i = 0; i < 60; i++) stepGame(state, 0.025, rng);
+    // Emerge & deal 3 taps (6 dmg at Hero base Attack Power 2) so HP is non-full
+    for (let i = 0; i < 60; i++) {
+      state.heroAutoAttack.timer = -999;
+      stepGame(state, 0.025, rng);
+    }
     const sp = state.spawnPoints.find((p) => p.id === boss.spawnId)!;
     for (let t = 0; t < 3; t++) {
       const b = getGhostVisualBounds(boss, sp, state.swampMesh);
       handlePointerTap(state, b.cx, b.hitCy, rng);
+      state.heroAutoAttack.timer = -999;
       stepGame(state, 0.025, rng);
     }
-    const hpBeforeEscape = boss.boss.hp;
-    assert.equal(hpBeforeEscape, initialMaxHp - 3);
+    const hpBeforeAttack = boss.boss.hp;
+    assert.equal(hpBeforeAttack, initialMaxHp - 3 * HERO_BASE_ATTACK_POWER);
     state.streak = 5;
-    const scoreBeforeEscape = state.score;
-    const xpBeforeEscape = state.runXp;
+    const scoreBeforeAttack = state.score;
+    const xpBeforeAttack = state.runXp;
 
-    // Advance naturally (no taps) until Boss crosses lower swamp boundary (approachProgress >= 1.0)
-    let escapeEvents = 0;
-    let sawReemerge = false;
-    for (let i = 0; i < 900; i++) {
+    // Advance naturally (no taps) until Boss completes 1 foreground attack
+    let attackEvents = 0;
+    for (let i = 0; i < 900 && attackEvents < 1; i++) {
+      state.heroAutoAttack.timer = -999;
       const ev = stepGame(state, 0.025, rng);
-      if (ev.bossEscaped) {
-        escapeEvents += 1;
-        // Immediately verify anti-duplicate latch
-        assert.equal(boss.boss.escapeTriggered, true);
-      }
-      if (escapeEvents === 1 && boss.boss.escapeTriggered === false && boss.boss.approachProgress < 0.25) {
-        sawReemerge = true;
-        break;
+      if (ev.bossAttacked) {
+        attackEvents += 1;
       }
     }
 
-    assert.equal(escapeEvents, 1, `L${bossLevel} Boss crossing lower boundary must count strictly ONCE`);
+    assert.equal(attackEvents, 1, `L${bossLevel} Boss foreground attack must count strictly ONCE`);
     assert.equal(state.missedCount, 1, `L${bossLevel} missedCount must increment by exact 1`);
-    assert.equal(state.streak, 0, `L${bossLevel} Boss escape must reset combo`);
-    assert.equal(boss.boss.hp, hpBeforeEscape, `L${bossLevel} Boss HP must remain untouched after escape`);
-    assert.equal(state.score, scoreBeforeEscape, `L${bossLevel} Boss escape must NOT award score`);
-    assert.equal(state.runXp, xpBeforeEscape, `L${bossLevel} Boss escape must NOT award XP`);
-    assert.equal(state.bossDefeatInfo, null, `L${bossLevel} Boss escape must NOT trigger victory`);
-    assert.equal(sawReemerge, true, `L${bossLevel} Boss must re-emerge smoothly at distant swamp after escape`);
+    assert.equal(state.streak, 0, `L${bossLevel} Boss attack must reset combo`);
+    assert.equal(boss.boss.hp, hpBeforeAttack, `L${bossLevel} Boss HP must remain untouched after attack`);
+    assert.equal(state.score, scoreBeforeAttack, `L${bossLevel} Boss attack must NOT award score`);
+    assert.equal(state.runXp, xpBeforeAttack, `L${bossLevel} Boss attack must NOT award XP`);
+    assert.equal(state.bossDefeatInfo, null, `L${bossLevel} Boss attack must NOT trigger victory`);
+    assert.ok(
+      boss.boss.approachProgress >= BOSS_ENGAGE_PROGRESS - 0.05,
+      `L${bossLevel} Boss must remain engaged in foreground`
+    );
 
-    // Verify advanceAdminBossToLowerBoundary is strictly blocked in normal play
-    assert.equal(advanceAdminBossToLowerBoundary(state), false);
+    // Verify advanceAdminBossToLowerBoundary is strictly blocked in normal play (when not admin)
+    if (bossLevel <= 20) {
+      assert.equal(advanceAdminBossToLowerBoundary(state), false);
+    }
 
-    // 1st quota completion via Boss escape: deducts 1 life (3 -> 2), resets counter to 0, Boss continues!
+    // 1st quota completion via Boss attack: deducts 1 life (3 -> 2), resets counter to 0, Boss continues!
     state.missedCount = state.maxEscapedGhosts - 1;
     let sawQuota1LifeLoss = false;
     for (let i = 0; i < 900; i++) {
+      state.heroAutoAttack.timer = -999;
       const ev = stepGame(state, 0.025, rng);
-      if (ev.bossEscaped) {
+      if (ev.bossAttacked) {
         sawQuota1LifeLoss = true;
         break;
       }
     }
-    assert.equal(sawQuota1LifeLoss, true, `L${bossLevel} Boss escape should complete quota #1`);
+    assert.equal(sawQuota1LifeLoss, true, `L${bossLevel} Boss attack should complete quota #1`);
     assert.equal(state.phase, 'playing', `L${bossLevel} must continue playing with 2 lives left`);
     assert.equal(state.lives, 2);
     assert.equal(state.missedCount, 0, `L${bossLevel} counter must reset to 0 after life loss`);
-    assert.equal(boss.boss.hp, hpBeforeEscape, `L${bossLevel} Boss HP must remain untouched`);
+    assert.equal(boss.boss.hp, hpBeforeAttack, `L${bossLevel} Boss HP must remain untouched`);
 
-    // Final life (lives = 1) + missedCount = quota - 1 -> Boss escape triggers Game Over cleanly!
+    // Final life (lives = 1) + missedCount = quota - 1 -> Boss attack triggers Game Over cleanly!
     state.lives = 1;
     state.missedCount = state.maxEscapedGhosts - 1;
     let endedOnLimit = false;
     for (let i = 0; i < 900; i++) {
+      state.heroAutoAttack.timer = -999;
       const ev = stepGame(state, 0.025, rng);
       if (ev.endedRound) {
         endedOnLimit = true;
         break;
       }
     }
-    assert.equal(endedOnLimit, true, `L${bossLevel} exhausting last life via Boss escape must end round`);
+    assert.equal(endedOnLimit, true, `L${bossLevel} exhausting last life via Boss attack must end round`);
     assert.equal(state.phase, 'gameover');
     assert.equal(state.lives, 0);
     assert.equal(state.gameOverReason, 'escaped_limit');
@@ -362,22 +377,22 @@ test('4. Boss Escape Mechanic (ALL 5 Bosses): crossing lower swamp boundary incr
     // Verify Admin helper works cleanly in Admin Test Mode
     const adminState = createInitialState(1280, 720, 500);
     startGame(adminState, rng, bossLevel, 'normal', true);
-    for (let i = 0; i < 40; i++) stepGame(adminState, 0.025, rng);
+    for (let i = 0; i < 40; i++) {
+      adminState.heroAutoAttack.timer = -999;
+      stepGame(adminState, 0.025, rng);
+    }
     assert.equal(advanceAdminBossToLowerBoundary(adminState), true);
     const adminBoss = getActiveBoss(adminState)!;
-    assert.ok(
-      adminBoss.boss!.approachProgress >= 0.85 &&
-        adminBoss.boss!.approachProgress < BOSS_ESCAPE_PROGRESS
-    );
+    assert.ok(adminBoss.boss!.approachProgress >= BOSS_ENGAGE_PROGRESS - 0.05);
   }
 });
 
-test('5. EXP-Only Capture Floating Feedback: regular captures & Boss defeats emit ONLY +{xp} EXP; Boss partial hits emit ZERO EXP popup', () => {
+test('5. Clicker RPG Capture Floating Feedback: regular kills emit +{coins} Altın + damage text; Boss partial hits emit ZERO EXP popup and Boss defeat emits +{xp} EXP', () => {
   const rng = makeSeededRng(55555);
   const state = createInitialState(1280, 720);
   startGame(state, rng, 15, 'normal');
 
-  const verifySingleXpPopup = (kind: 'normal' | 'scholar' | 'wealthy' | 'rare', nextStreak: number) => {
+  const verifyCaptureFeedback = (kind: 'normal' | 'scholar' | 'wealthy' | 'rare', nextStreak: number) => {
     state.ghosts = [];
     state.spawnPoints = [];
     state.poolSurfaces = [];
@@ -394,27 +409,32 @@ test('5. EXP-Only Capture Floating Feedback: regular captures & Boss defeats emi
     const res = handlePointerTap(state, b.cx, b.hitCy, rng);
     assert.equal(res.hit, true);
     assert.equal(res.xpAwarded, expectedXp);
+    assert.ok((res.coinsAwarded ?? 0) > 0, `'${kind}' kill should award guaranteed Clicker RPG gold`);
 
     const activeTexts = state.floatingTexts.filter((ft) => ft.active);
-    assert.equal(activeTexts.length, 1, `'${kind}' capture must emit strictly ONE floating text`);
-    assert.equal(activeTexts[0].text, `+${expectedXp} EXP`, `'${kind}' floating text must be strictly '+${expectedXp} EXP'`);
-    assert.ok(!activeTexts[0].text.includes('COIN'));
-    assert.ok(!activeTexts[0].text.includes('COMBO'));
+    assert.ok(
+      activeTexts.some((ft) => ft.text === `+${res.coinsAwarded} Altın`),
+      `'${kind}' capture must emit '+${res.coinsAwarded} Altın' floating text`
+    );
+    assert.ok(activeTexts.every((ft) => !ft.text.includes('COMBO')));
   };
 
-  // Drive streak up to 4 -> next catches have streak 5, 6, 7, 8 (COMBO x2); even high combos emit only +{xp} EXP
+  // Drive streak up to 4 -> next catches have streak 5, 6, 7, 8 (COMBO x2)
   state.streak = 4;
-  verifySingleXpPopup('normal', 5);
-  verifySingleXpPopup('scholar', 6);
+  verifyCaptureFeedback('normal', 5);
+  verifyCaptureFeedback('scholar', 6);
   const coinsBeforeWealthy = state.runCoins;
-  verifySingleXpPopup('wealthy', 7);
-  assert.ok(state.runCoins >= coinsBeforeWealthy + 5, 'Wealthy coins must still credit internally');
-  verifySingleXpPopup('rare', 8);
+  verifyCaptureFeedback('wealthy', 7);
+  assert.ok(state.runCoins > coinsBeforeWealthy, 'Wealthy coins must still credit internally');
+  verifyCaptureFeedback('rare', 8);
 
-  // Boss partial hit vs Boss defeat EXP-only floating feedback
+  // Boss partial hit vs Boss defeat EXP floating feedback
   const bossState = createInitialState(1280, 720);
   startGame(bossState, rng, 10, 'very_easy');
-  for (let i = 0; i < 60; i++) stepGame(bossState, 0.025, rng);
+  for (let i = 0; i < 60; i++) {
+    bossState.heroAutoAttack.timer = -999;
+    stepGame(bossState, 0.025, rng);
+  }
   const boss = getActiveBoss(bossState)!;
   const bsp = bossState.spawnPoints.find((p) => p.id === boss.spawnId)!;
   const bb = getGhostVisualBounds(boss, bsp, bossState.swampMesh);
@@ -431,7 +451,7 @@ test('5. EXP-Only Capture Floating Feedback: regular captures & Boss defeats emi
     'Boss partial hits must NEVER emit an EXP floating notification'
   );
 
-  // Defeat Boss -> strictly +{bossExp} EXP floating popup (no +150 BOSS! popup)
+  // Defeat Boss -> includes +{bossExp} EXP floating popup
   boss.boss!.hp = 1;
   boss.hp = 1;
   bossState.floatingTexts.forEach((ft) => {
@@ -443,18 +463,20 @@ test('5. EXP-Only Capture Floating Feedback: regular captures & Boss defeats emi
   assert.equal(defeatHit.xpAwarded, expectedBossXp);
   assert.equal(bossState.score, 150);
   const defeatTexts = bossState.floatingTexts.filter((ft) => ft.active);
-  assert.equal(defeatTexts.length, 1, 'Boss defeat must emit strictly ONE floating capture notification');
-  assert.equal(defeatTexts[0].text, `+${expectedBossXp} EXP`);
+  assert.ok(
+    defeatTexts.some((ft) => ft.text === `+${expectedBossXp} Puan`),
+    'Boss defeat must emit +{bossExp} Puan floating notification'
+  );
 });
 
-test('6. Server ScoreSessionRegistry accepts updated 150-750 Boss base scores and enforces L11 unlock gating', () => {
+test('6. Server ScoreSessionRegistry accepts updated 150-750 Boss base scores and enforces L11+ unlock gating', () => {
   const registry = new ScoreSessionRegistry('swamp_complete_progression_50_secret_2026');
   const t0 = 1_750_000_000_000;
   const started = registry.startSession('hard', t0);
   assert.equal(started.ok, true);
   if (!started.ok) return;
 
-  // Valid Level 50 completion run with multiplier-scaled EXP within valid server bounds
+  // Valid Level 50 completion run with multiplier-scaled EXP and rebalanced wealthy coin range (0-2 per wealthy)
   const xpBounds = computeRunXpBounds(95, 5, 'hard', 50);
   const validRun = registry.validateSubmission(
     {
@@ -467,7 +489,7 @@ test('6. Server ScoreSessionRegistry accepts updated 150-750 Boss base scores an
       caughtCount: 95,
       durationSec: 420,
       earnedXp: Math.round((xpBounds.minXp + xpBounds.maxXp) / 2),
-      earnedCoins: 24,
+      earnedCoins: 4,
       newGhostCounts: { scary: 8, scholar: 5, fiery: 6, prankster: 4, wealthy: 3, giant: 2 },
     },
     t0 + 425_000

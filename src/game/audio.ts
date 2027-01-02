@@ -1,3 +1,4 @@
+import { AudioCooldownGate } from './combatVisualPolish';
 import type { GhostKind } from './types';
 
 const MUTE_STORAGE_KEY = 'swamp_ghost_muted_v1';
@@ -309,6 +310,7 @@ class SwampAudioEngine {
   private sfxVolume = 0.85;
   private musicVolume = 0.65;
   private lastAmbientBubbleMs = 0;
+  private readonly sfxCooldownGate = new AudioCooldownGate();
 
   // Mutually exclusive managed HTMLAudio track slots (at most 1 instance per track)
   private readonly trackSlots: Record<ManagedAudioTrack, ManagedTrackSlot> = {
@@ -1467,6 +1469,7 @@ class SwampAudioEngine {
   public playBossEmerge(): void {
     const ctx = this.ensureContext();
     if (!ctx) return;
+    if (!this.sfxCooldownGate.tryAcquire('boss_emerge', performance.now(), 280)) return;
 
     const now = ctx.currentTime;
     const bass = ctx.createOscillator();
@@ -1498,10 +1501,12 @@ class SwampAudioEngine {
 
   /**
    * 8. Punchy tactile impact thump + tension-climbing chime on each non-lethal Boss hit.
+   * Adds a bright harmonic shimmer when the Boss hit is a Critical Hit.
    */
-  public playBossHit(hpRemaining: number, maxHp: number): void {
+  public playBossHit(hpRemaining: number, maxHp: number, isCrit = false): void {
     const ctx = this.ensureContext();
     if (!ctx) return;
+    if (!this.sfxCooldownGate.tryAcquire('boss_hit', performance.now(), 45)) return;
 
     const now = ctx.currentTime;
     const dmgFrac = 1 - Math.max(0, Math.min(1, hpRemaining / Math.max(1, maxHp)));
@@ -1513,7 +1518,7 @@ class SwampAudioEngine {
     thud.frequency.setValueAtTime(195 + dmgFrac * 55, now);
     thud.frequency.exponentialRampToValueAtTime(72, now + 0.11);
     thudGain.gain.setValueAtTime(0.001, now);
-    thudGain.gain.linearRampToValueAtTime(0.14, now + 0.012);
+    thudGain.gain.linearRampToValueAtTime(isCrit ? 0.16 : 0.14, now + 0.012);
     thudGain.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
     thud.connect(thudGain);
     thudGain.connect(this.getSfxDestination(ctx));
@@ -1534,6 +1539,184 @@ class SwampAudioEngine {
     pingGain.connect(this.getSfxDestination(ctx));
     ping.start(now + 0.01);
     ping.stop(now + 0.2);
+
+    if (isCrit) {
+      const critSpark = ctx.createOscillator();
+      const critGain = ctx.createGain();
+      critSpark.type = 'triangle';
+      critSpark.frequency.setValueAtTime(880, now + 0.015);
+      critSpark.frequency.exponentialRampToValueAtTime(1318.51, now + 0.13);
+      critGain.gain.setValueAtTime(0.001, now + 0.015);
+      critGain.gain.linearRampToValueAtTime(0.095, now + 0.028);
+      critGain.gain.exponentialRampToValueAtTime(0.001, now + 0.2);
+      critSpark.connect(critGain);
+      critGain.connect(this.getSfxDestination(ctx));
+      critSpark.start(now + 0.015);
+      critSpark.stop(now + 0.22);
+    }
+  }
+
+  /**
+   * 8b. Crisp tactile manual tap hit on regular ghosts (distinct from heavy Boss thud & softer auto-attack).
+   * Subtly scales harmonic pitch with combo streak and rings a bright golden Crit chime on critical hits.
+   */
+  public playManualHit(
+    hpRemaining: number,
+    maxHp: number,
+    isCrit = false,
+    combo = 1
+  ): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    if (!this.sfxCooldownGate.tryAcquire('manual_hit', performance.now(), 40)) return;
+
+    const now = ctx.currentTime;
+    const dmgFrac = 1 - Math.max(0, Math.min(1, hpRemaining / Math.max(1, maxHp)));
+    const comboSemi = Math.min(7, Math.max(0, Math.floor(combo / 3)));
+    const pitchMul = Math.pow(2, comboSemi / 12);
+
+    // Snappy organic swamp-pop transient
+    const pop = ctx.createOscillator();
+    const popGain = ctx.createGain();
+    pop.type = 'triangle';
+    pop.frequency.setValueAtTime((285 + dmgFrac * 70) * pitchMul, now);
+    pop.frequency.exponentialRampToValueAtTime(135 * pitchMul, now + 0.075);
+    popGain.gain.setValueAtTime(0.001, now);
+    popGain.gain.linearRampToValueAtTime(isCrit ? 0.125 : 0.1, now + 0.008);
+    popGain.gain.exponentialRampToValueAtTime(0.001, now + 0.095);
+    pop.connect(popGain);
+    popGain.connect(this.getSfxDestination(ctx));
+    pop.start(now);
+    pop.stop(now + 0.105);
+
+    if (isCrit) {
+      // Unmistakable crisp golden Crit double-chime
+      const notes = [880 * pitchMul, 1174.66 * pitchMul];
+      notes.forEach((freq, idx) => {
+        const osc = ctx.createOscillator();
+        const g = ctx.createGain();
+        const start = now + idx * 0.032;
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(freq, start);
+        osc.frequency.exponentialRampToValueAtTime(freq * 1.08, start + 0.12);
+        g.gain.setValueAtTime(0.001, start);
+        g.gain.linearRampToValueAtTime(0.088, start + 0.01);
+        g.gain.exponentialRampToValueAtTime(0.001, start + 0.16);
+        osc.connect(g);
+        g.connect(this.getSfxDestination(ctx));
+        osc.start(start);
+        osc.stop(start + 0.18);
+      });
+    }
+  }
+
+  /**
+   * 8c. Soft arcane pluck for Hero/Helper automatic attacks so manual taps stay leading in the mix.
+   */
+  public playAutoAttackHit(isCrit = false): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    if (!this.sfxCooldownGate.tryAcquire('auto_hit', performance.now(), 65)) return;
+
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(isCrit ? 620 : 460, now);
+    osc.frequency.exponentialRampToValueAtTime(isCrit ? 340 : 250, now + 0.065);
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(isCrit ? 0.062 : 0.048, now + 0.008);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.085);
+    osc.connect(gain);
+    gain.connect(this.getSfxDestination(ctx));
+    osc.start(now);
+    osc.stop(now + 0.095);
+  }
+
+  /**
+   * 8d. Lightweight throttled micro-accents for Double Strike, Chain Attack, and Area Damage procs.
+   */
+  public playSecondaryProc(kind: 'double_strike' | 'chain' | 'area'): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    if (!this.sfxCooldownGate.tryAcquire(`proc_${kind}`, performance.now(), 85)) return;
+
+    const now = ctx.currentTime;
+    if (kind === 'double_strike') {
+      [587.33, 783.99].forEach((freq, idx) => {
+        const osc = ctx.createOscillator();
+        const g = ctx.createGain();
+        const start = now + idx * 0.042;
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(freq, start);
+        g.gain.setValueAtTime(0.001, start);
+        g.gain.linearRampToValueAtTime(0.065, start + 0.008);
+        g.gain.exponentialRampToValueAtTime(0.001, start + 0.11);
+        osc.connect(g);
+        g.connect(this.getSfxDestination(ctx));
+        osc.start(start);
+        osc.stop(start + 0.12);
+      });
+    } else if (kind === 'chain') {
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(920, now);
+      osc.frequency.exponentialRampToValueAtTime(420, now + 0.075);
+      g.gain.setValueAtTime(0.001, now);
+      g.gain.linearRampToValueAtTime(0.045, now + 0.006);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.095);
+      osc.connect(g);
+      g.connect(this.getSfxDestination(ctx));
+      osc.start(now);
+      osc.stop(now + 0.11);
+    } else {
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(210, now);
+      osc.frequency.exponentialRampToValueAtTime(96, now + 0.13);
+      g.gain.setValueAtTime(0.001, now);
+      g.gain.linearRampToValueAtTime(0.078, now + 0.012);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.15);
+      osc.connect(g);
+      g.connect(this.getSfxDestination(ctx));
+      osc.start(now);
+      osc.stop(now + 0.16);
+    }
+  }
+
+  /**
+   * 8d. Escalating harmonic shimmer when Combo multiplier climbs (X2 -> X3 -> X4 -> X5),
+   * gated by cooldown so rapid multi-kills never stack or distort audio.
+   */
+  public playComboStepUp(comboMultiplier: number): void {
+    if (comboMultiplier < 2) return;
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    if (!this.sfxCooldownGate.tryAcquire('combo_step_up', performance.now(), 140)) return;
+
+    const now = ctx.currentTime;
+    const tierIdx = Math.max(0, Math.min(3, Math.floor(comboMultiplier) - 2));
+    const baseFreqs = [523.25, 587.33, 659.25, 783.99];
+    const root = baseFreqs[tierIdx];
+    const notes = comboMultiplier >= 5 ? [root, root * 1.25, root * 1.5] : [root, root * 1.25];
+
+    notes.forEach((freq, idx) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      const start = now + idx * 0.042;
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(freq, start);
+      osc.frequency.exponentialRampToValueAtTime(freq * 1.03, start + 0.16);
+      gain.gain.setValueAtTime(0.001, start);
+      gain.gain.linearRampToValueAtTime(0.072 + tierIdx * 0.008, start + 0.012);
+      gain.gain.exponentialRampToValueAtTime(0.001, start + 0.2);
+      osc.connect(gain);
+      gain.connect(this.getSfxDestination(ctx));
+      osc.start(start);
+      osc.stop(start + 0.22);
+    });
   }
 
   /**
@@ -1544,6 +1727,21 @@ class SwampAudioEngine {
     if (!ctx) return;
 
     const now = ctx.currentTime;
+
+    // Deep low-end swamp splashdown thump synchronized with Boss shockwave rings
+    const sub = ctx.createOscillator();
+    const subGain = ctx.createGain();
+    sub.type = 'sine';
+    sub.frequency.setValueAtTime(140, now);
+    sub.frequency.exponentialRampToValueAtTime(48, now + 0.28);
+    subGain.gain.setValueAtTime(0.001, now);
+    subGain.gain.linearRampToValueAtTime(0.14, now + 0.02);
+    subGain.gain.exponentialRampToValueAtTime(0.001, now + 0.36);
+    sub.connect(subGain);
+    subGain.connect(this.getSfxDestination(ctx));
+    sub.start(now);
+    sub.stop(now + 0.38);
+
     const notes = [329.63, 392.0, 493.88, 659.25, 783.99, 1046.5];
     notes.forEach((freq, idx) => {
       const osc = ctx.createOscillator();
@@ -1568,6 +1766,7 @@ class SwampAudioEngine {
   public playCollectGold(): void {
     const ctx = this.ensureContext();
     if (!ctx) return;
+    if (!this.sfxCooldownGate.tryAcquire('collect_gold', performance.now(), 55)) return;
 
     const now = ctx.currentTime;
     const notes = [987.77, 1318.51];

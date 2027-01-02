@@ -285,8 +285,8 @@ test('C. Smart Tutorial reads exact requiredHits directly from source characters
   assert.equal(resolveSmartTutorialIdForGhost('giant', true, 20), 'boss_20');
   assert.equal(getSmartTutorialEntry('fat').requiredHits, 3);
   assert.equal(getSmartTutorialEntry('tall').requiredHits, 2);
-  assert.equal(getSmartTutorialEntry('boss_10').requiredHits, 50);
-  assert.equal(getSmartTutorialEntry('boss_20').requiredHits, 100);
+  assert.equal(getSmartTutorialEntry('boss_10').requiredHits, getBossConfig(10).maxHp);
+  assert.equal(getSmartTutorialEntry('boss_20').requiredHits, getBossConfig(20).maxHp);
 
   // First-time trigger, duplicate suppression, Admin isolation, persistence, and reset
   const store = createMemoryStorage();

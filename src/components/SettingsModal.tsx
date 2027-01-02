@@ -151,7 +151,7 @@ export function SettingsModal({
                 >
                   OYUNCU AYARLARI
                 </h2>
-                <p className="text-[10.5px] sm:text-[11px] font-bold text-[#D9C7F5] truncate">
+                <p className="text-[10.5px] sm:text-[11px] font-bold text-[#D9C7F5] leading-snug">
                   Tüm tercihler cihazında kalıcı olarak kaydedilir
                 </p>
               </div>

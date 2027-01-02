@@ -20,6 +20,7 @@ import {
   startGame,
   stepGame,
 } from './engine';
+import { HERO_BASE_ATTACK_POWER } from './heroAttack';
 import { getLevelConfig } from './levels';
 
 function makeSeededRng(seed: number): () => number {
@@ -33,7 +34,7 @@ function makeSeededRng(seed: number): () => number {
 test('Levels 1-9 spawn strictly the 5 regular ghost types and NEVER Rare Ghost', () => {
   const regularSet = new Set(['normal', 'small', 'approacher', 'tall', 'fat']);
   const rareDef = getCharacterDefinition('rare');
-  assert.equal(rareDef.unlockLevel, 11);
+  assert.equal(rareDef.unlockLevel, 15);
 
   const rng = makeSeededRng(10092026);
   for (let level = 1; level <= 9; level++) {
@@ -51,24 +52,25 @@ test('Levels 1-9 spawn strictly the 5 regular ghost types and NEVER Rare Ghost',
   }
 });
 
-test('Level 10 RARE GHOST BOSS: 50 HP, missed-tap immune, 1 HP per valid tap, defeated on 50th tap, resumes cleanly on Level 11', () => {
+test('Level 10 RARE GHOST BOSS: Clicker RPG HP, missed-tap immune, Hero Attack Power damage per valid tap, defeated cleanly, resumes on Level 11', () => {
   assert.equal(isBossLevel(10), true);
   assert.equal(getBossTier(10), 1);
-  assert.equal(getBossMaxHp(10), 50);
-  assert.equal(getBossMaxHp(20), 100);
-  assert.equal(getBossMaxHp(30), 150);
-  assert.equal(getBossMaxHp(40), 200);
-  assert.equal(getBossMaxHp(50), 250);
+  assert.equal(getBossMaxHp(10, 'normal'), 966);
+  assert.equal(getBossMaxHp(20, 'normal'), 2538);
+  assert.equal(getBossMaxHp(30, 'normal'), 4802);
+  assert.equal(getBossMaxHp(40, 'normal'), 7906);
+  assert.equal(getBossMaxHp(50, 'normal'), 11932);
 
-  const cfg10 = getBossConfig(10);
+  const cfg10 = getBossConfig(10, 'normal');
+  const expectedHp = cfg10.maxHp;
   assert.equal(cfg10.kind, 'rare');
   assert.equal(cfg10.name, 'RARE GHOST BOSS');
-  assert.equal(cfg10.maxHp, 50);
+  assert.equal(expectedHp, 966);
   assert.ok(cfg10.sizeScale >= 1.4, 'Level 10 Boss must be visually larger than ordinary ghosts');
 
   const rng = makeSeededRng(505050);
-  const state = createInitialState(1280, 720);
-  startGame(state, rng, 10);
+  const state = createInitialState(1280, 720, 0, 'normal');
+  startGame(state, rng, 10, 'normal');
 
   assert.equal(state.level, 10);
   assert.equal(isBossEncounterActive(state), true);
@@ -78,64 +80,75 @@ test('Level 10 RARE GHOST BOSS: 50 HP, missed-tap immune, 1 HP per valid tap, de
   assert.equal(bossGhost.kind, 'rare');
   assert.equal(bossGhost.isBoss, true);
   assert.equal(bossGhost.boss.name, 'RARE GHOST BOSS');
-  assert.equal(bossGhost.boss.hp, 50);
-  assert.equal(bossGhost.boss.maxHp, 50);
-  assert.equal(bossGhost.hp, 50);
-  assert.equal(bossGhost.maxHp, 50);
+  assert.equal(bossGhost.boss.hp, expectedHp);
+  assert.equal(bossGhost.boss.maxHp, expectedHp);
+  assert.equal(bossGhost.hp, expectedHp);
+  assert.equal(bossGhost.maxHp, expectedHp);
   assert.equal(state.ghosts.filter((g) => !g.isBoss).length, 0, 'Ordinary ghosts paused during Boss');
 
   // Verify slow continuous emergence from swamp without instant pop
   assert.equal(bossGhost.emergeProgress, 0);
-  for (let i = 0; i < 40; i++) stepGame(state, 0.025, rng);
+  for (let i = 0; i < 40; i++) {
+    state.heroAutoAttack.timer = -999;
+    stepGame(state, 0.025, rng);
+  }
   assert.ok(bossGhost.emergeProgress > 0.45 && bossGhost.emergeProgress < 0.99, 'Boss must emerge gradually');
   assert.equal(isGhostTappable(bossGhost), true);
 
   // Advance until Boss is prominently visible in the swamp
-  for (let i = 0; i < 120; i++) stepGame(state, 0.025, rng);
+  for (let i = 0; i < 120; i++) {
+    state.heroAutoAttack.timer = -999;
+    stepGame(state, 0.025, rng);
+  }
   assert.ok(bossGhost.boss.approachProgress <= BOSS_ENGAGE_PROGRESS);
-  assert.equal(bossGhost.boss.hp, 50, 'Time passing & animations must never reduce Boss HP');
+  assert.equal(bossGhost.boss.hp, expectedHp, 'Time passing & animations must never reduce Boss HP');
 
   // Empty-space / missed taps must NEVER reduce Boss HP
   for (const [mx, my] of [[10, 10], [1270, 10], [10, 710], [1270, 710]] as const) {
     const miss = handlePointerTap(state, mx, my, rng);
     assert.equal(miss.hit, false);
   }
-  assert.equal(bossGhost.boss.hp, 50, 'Missed taps must never reduce Boss HP');
-  assert.equal(getHudSnapshot(state).boss?.hp, 50);
-  assert.equal(getHudSnapshot(state).boss?.maxHp, 50);
+  assert.equal(bossGhost.boss.hp, expectedHp, 'Missed taps must never reduce Boss HP');
+  assert.equal(getHudSnapshot(state).boss?.hp, expectedHp);
+  assert.equal(getHudSnapshot(state).boss?.maxHp, expectedHp);
   assert.equal(getHudSnapshot(state).boss?.name, 'RARE GHOST BOSS');
 
-  // 49 valid taps reduce HP strictly 50 -> 49 -> ... -> 1 without defeating Boss
+  // Valid taps deal HERO_BASE_ATTACK_POWER (2) damage each until 1 tap remains
+  const totalTaps = Math.ceil(expectedHp / HERO_BASE_ATTACK_POWER);
   const bossSpawn = state.spawnPoints.find((sp) => sp.id === bossGhost.spawnId)!;
-  for (let hitIdx = 1; hitIdx <= 49; hitIdx++) {
+  for (let hitIdx = 1; hitIdx < totalTaps; hitIdx++) {
     const bounds = getGhostVisualBounds(bossGhost, bossSpawn, state.swampMesh);
     const res = handlePointerTap(state, bounds.cx, bounds.hitCy, rng);
+    const remainingHp = Math.max(0, expectedHp - hitIdx * HERO_BASE_ATTACK_POWER);
     assert.equal(res.hit, true, `Valid tap ${hitIdx} must hit Boss`);
     assert.equal(res.bossHit, true);
-    assert.equal(res.bossDefeated, false, `Boss must NOT be defeated on tap ${hitIdx}/50`);
-    assert.equal(res.bossHp, 50 - hitIdx);
-    assert.equal(res.bossMaxHp, 50);
-    assert.equal(bossGhost.boss.hp, 50 - hitIdx);
-    assert.equal(bossGhost.hp, 50 - hitIdx);
+    assert.equal(res.bossDefeated, false, `Boss must NOT be defeated on tap ${hitIdx}/${totalTaps}`);
+    assert.equal(res.bossHp, remainingHp);
+    assert.equal(res.bossMaxHp, expectedHp);
+    assert.equal(bossGhost.boss.hp, remainingHp);
+    assert.equal(bossGhost.hp, remainingHp);
     assert.equal(bossGhost.caught, false);
-    assert.equal(getHudSnapshot(state).boss?.hp, 50 - hitIdx);
+    assert.equal(getHudSnapshot(state).boss?.hp, remainingHp);
 
     // Step briefly between taps so hitstop/recoil settle smoothly
-    for (let s = 0; s < 2; s++) stepGame(state, 0.025, rng);
+    for (let s = 0; s < 2; s++) {
+      state.heroAutoAttack.timer = -999;
+      stepGame(state, 0.025, rng);
+    }
   }
 
-  assert.equal(bossGhost.boss.hp, 1, 'After 49 valid taps Boss must have exactly 1 HP remaining');
+  assert.ok(bossGhost.boss.hp > 0 && bossGhost.boss.hp <= HERO_BASE_ATTACK_POWER);
   assert.equal(bossGhost.caught, false);
   assert.equal(state.score, 0);
 
-  // 50th valid tap defeats the Boss!
+  // Final valid tap defeats the Boss!
   const finalBounds = getGhostVisualBounds(bossGhost, bossSpawn, state.swampMesh);
   const killRes = handlePointerTap(state, finalBounds.cx, finalBounds.hitCy, rng);
   assert.equal(killRes.hit, true);
   assert.equal(killRes.bossHit, true);
   assert.equal(killRes.bossDefeated, true);
   assert.equal(killRes.bossHp, 0);
-  assert.equal(killRes.bossMaxHp, 50);
+  assert.equal(killRes.bossMaxHp, expectedHp);
   assert.ok(killRes.pointsAwarded > 0, 'Boss defeat must award score');
   assert.equal(bossGhost.caught, true);
   assert.equal(bossGhost.lifecycle, 'dying');
@@ -153,6 +166,7 @@ test('Level 10 RARE GHOST BOSS: 50 HP, missed-tap immune, 1 HP per valid tap, de
   const totalSteps = Math.ceil((BOSS_DEFEAT_BANNER_DURATION + 2.4) / 0.025);
   let sawLevel11 = false;
   for (let i = 0; i < totalSteps; i++) {
+    state.heroAutoAttack.timer = -999;
     const ev = stepGame(state, 0.025, rng);
     if (ev.leveledUpTo === 11) sawLevel11 = true;
   }
@@ -162,7 +176,10 @@ test('Level 10 RARE GHOST BOSS: 50 HP, missed-tap immune, 1 HP per valid tap, de
   assert.equal(state.score, scoreAfterBoss, 'Total score preserved after Boss defeat');
   assert.equal(isBossEncounterActive(state), false);
 
-  for (let i = 0; i < 40; i++) stepGame(state, 0.025, rng);
+  for (let i = 0; i < 40; i++) {
+    state.heroAutoAttack.timer = -999;
+    stepGame(state, 0.025, rng);
+  }
   assert.ok(
     state.ghosts.some((g) => !g.isBoss),
     'Normal gameplay ghosts must resume cleanly on Level 11'

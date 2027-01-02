@@ -17,6 +17,8 @@ import {
   startGame,
   stepGame,
 } from './engine';
+import { getBossMaxHp } from './boss';
+import { getRegularGhostMaxHp, HERO_BASE_ATTACK_POWER } from './heroAttack';
 import { getLevel11To20SceneryLayout } from './level11To20Scenery';
 import { getLevel1To10SceneryLayout } from './levelScenery';
 import { getLevelConfig, resolveUnlockNotice } from './levels';
@@ -46,6 +48,7 @@ function advanceFrames(
   const step = 0.04;
   const count = Math.ceil(seconds / step);
   for (let i = 0; i < count; i++) {
+    state.heroAutoAttack.timer = -999;
     stepGame(state, step, rng);
   }
 }
@@ -94,14 +97,15 @@ test('1-2. Level 1-9 spawn pools and Level 10 Boss remain 100% preserved', () =>
     }
   }
 
-  // Level 10 Rare Ghost Boss preserved
+  // Level 10 Rare Ghost Boss preserved (Clicker RPG Boss HP)
+  const expectedBoss10Hp = getBossMaxHp(10, 'normal');
   const state10 = createInitialState(430, 900, 0, 'normal');
   startGame(state10, rng, 10, 'normal', true);
   assert.equal(state10.levelIntroInfo?.noticeKey, 'level-10-boss-rare');
-  assert.equal(state10.levelIntroInfo?.bossHp, 50);
+  assert.equal(state10.levelIntroInfo?.bossHp, expectedBoss10Hp);
   const boss = spawnBossForLevel(state10, rng);
   assert.equal(boss.kind, 'rare');
-  assert.equal(boss.boss?.maxHp, 50);
+  assert.equal(boss.boss?.maxHp, expectedBoss10Hp);
 });
 
 test('3-9. Level 11-19 strictly isolate Second Ghost Group and keep Dev Ghost Boss-only', () => {
@@ -249,14 +253,15 @@ test('10-12. Level 11-15 intros, silent Level 16-19, and Level 20 Boss intro fir
     assert.equal(resolveUnlockNotice(lvl), null, `resolveUnlockNotice(${lvl}) must be null`);
   }
 
-  // Level 20: Dev Hayalet Boss intro with 100 HP & 100 taps
+  // Level 20: Dev Hayalet Boss intro with Clicker RPG Boss HP
+  const expectedBoss20Hp = getBossMaxHp(20, 'normal');
   startGame(state, rng, 20, 'normal', true);
   assert.ok(state.levelIntroInfo, 'Level 20 must show Boss intro');
   assert.equal(state.levelIntroInfo.noticeKey, 'level-20-boss-giant');
   assert.equal(state.levelIntroInfo.title, 'BOSS! – Dev Hayalet');
   assert.equal(state.levelIntroInfo.ghostKind, 'giant');
-  assert.equal(state.levelIntroInfo.bossHp, 100);
-  assert.equal(state.levelIntroInfo.requiredHits, 100);
+  assert.equal(state.levelIntroInfo.bossHp, expectedBoss20Hp);
+  assert.equal(state.levelIntroInfo.requiredHits, expectedBoss20Hp);
   assert.ok(state.levelIntroInfo.bossAttackWarning?.includes('+1'));
   assert.equal(resolveUnlockNotice(20), 'BOSS! – Dev Hayalet');
 });
@@ -274,14 +279,19 @@ test('13. Bilgin Hayalet grants strictly higher EXP once per catch with combo & 
   const state = createInitialState(430, 900, 0, 'normal');
   startGame(state, rng, 11, 'normal', true);
   state.ghosts = [];
+  state.spawnCooldown = 99;
   const g = spawnRandomGhost(state, rng, false, 'scholar')!;
   advanceFrames(state, 2.1, rng);
   const sp = state.spawnPoints.find((s) => s.id === g.spawnId)!;
   const bounds = getGhostVisualBounds(g, sp, state.swampMesh);
 
-  const tap1 = handlePointerTap(state, bounds.cx, bounds.hitCy, rng);
-  assert.equal(tap1.hit, true);
-  assert.equal(tap1.xpAwarded, calculateGhostExpGain('scholar', 'normal', 1).earnedXp);
+  let lethalTap = handlePointerTap(state, bounds.cx, bounds.hitCy, rng);
+  while (!g.caught) {
+    state.hitstopTimer = 0;
+    lethalTap = handlePointerTap(state, bounds.cx, bounds.hitCy, rng);
+  }
+  assert.equal(lethalTap.hit, true);
+  assert.equal(lethalTap.xpAwarded, calculateGhostExpGain('scholar', 'normal', 1).earnedXp);
   const xpAfterCatch = state.runXp;
 
   // Tapping again while dying must NEVER double-award EXP
@@ -290,14 +300,16 @@ test('13. Bilgin Hayalet grants strictly higher EXP once per catch with combo & 
   assert.equal(state.runXp, xpAfterCatch);
 });
 
-test('14. Korkunç Hayalet requires 2 taps: tap 1 attacks without unfair penalty, tap 2 catches', () => {
+test('14. Korkunç Hayalet attacks on Tap 1 without unfair penalty and catches cleanly when Clicker RPG HP reaches 0', () => {
   const rng = makeSeededRng(444);
   const state = createInitialState(430, 900, 0, 'normal');
   startGame(state, rng, 12, 'normal', true);
   state.streak = 6;
   state.ghosts = [];
+  state.spawnCooldown = 99;
   const g = spawnRandomGhost(state, rng, false, 'scary')!;
-  assert.equal(g.maxHp, 2);
+  const expectedHp = getRegularGhostMaxHp('scary', 12, 'standard', 'normal');
+  assert.equal(g.maxHp, expectedHp);
   advanceFrames(state, 2.1, rng);
 
   const sp = state.spawnPoints.find((s) => s.id === g.spawnId)!;
@@ -312,25 +324,28 @@ test('14. Korkunç Hayalet requires 2 taps: tap 1 attacks without unfair penalty
   assert.equal(t1.partialHit, true);
   assert.equal(t1.scaryAttack, true);
   assert.equal(g.caught, false);
-  assert.equal(g.hp, 1);
+  assert.equal(g.hp, expectedHp - HERO_BASE_ATTACK_POWER);
   assert.ok((g.attackTimer ?? 0) > 0, 'Attack animation timer must activate on Tap 1');
   assert.equal(state.missedCount, missedBefore);
   assert.equal(state.lives, livesBefore);
   assert.equal(state.streak, 6);
   assert.equal(state.runXp, xpBefore);
 
-  // Tap 2: catches cleanly and awards EXP/score/combo once
-  advanceFrames(state, 0.2, rng);
-  const b2 = getGhostVisualBounds(g, sp, state.swampMesh);
-  const t2 = handlePointerTap(state, b2.cx, b2.hitCy, rng);
-  assert.equal(t2.hit, true);
-  assert.equal(t2.partialHit, undefined);
+  // Remaining taps catch cleanly and award EXP/score/combo once
+  let lastTap = t1;
+  while (!g.caught) {
+    state.hitstopTimer = 0;
+    const bNow = getGhostVisualBounds(g, sp, state.swampMesh);
+    lastTap = handlePointerTap(state, bNow.cx, bNow.hitCy, rng);
+  }
+  assert.equal(lastTap.hit, true);
+  assert.equal(lastTap.partialHit, undefined);
   assert.equal(g.caught, true);
-  assert.ok((t2.xpAwarded ?? 0) > 0);
+  assert.ok((lastTap.xpAwarded ?? 0) > 0);
   assert.equal(state.streak, 7);
 });
 
-test('15. Ateşli Hayalet dodges randomly left/right on Tap 1 inside screen bounds and catches on Tap 2 after escape', () => {
+test('15. Ateşli Hayalet dodges randomly left/right on Tap 1 inside screen bounds and catches after escape when HP reaches 0', () => {
   const seenDirs = new Set<-1 | 1>();
 
   for (let trial = 0; trial < 20; trial++) {
@@ -340,7 +355,8 @@ test('15. Ateşli Hayalet dodges randomly left/right on Tap 1 inside screen boun
     state.ghosts = [];
     state.spawnCooldown = 99;
     const g = spawnRandomGhost(state, rng, false, 'fiery', undefined, { forcedNx: 0.5 })!;
-    assert.equal(g.maxHp, 2);
+    const expectedHp = getRegularGhostMaxHp('fiery', 13, 'standard', 'normal');
+    assert.equal(g.maxHp, expectedHp);
     advanceFrames(state, 1.9, rng);
 
     const sp = state.spawnPoints.find((s) => s.id === g.spawnId)!;
@@ -355,7 +371,7 @@ test('15. Ateşli Hayalet dodges randomly left/right on Tap 1 inside screen boun
     assert.ok(t1.fieryDodgeDir === -1 || t1.fieryDodgeDir === 1);
     seenDirs.add(t1.fieryDodgeDir!);
     assert.equal(g.caught, false);
-    assert.equal(g.hp, 1);
+    assert.equal(g.hp, expectedHp - HERO_BASE_ATTACK_POWER);
     assert.equal(t1.xpAwarded, 0);
     assert.equal(t1.pointsAwarded, 0);
     assert.equal(state.streak, 0);
@@ -378,12 +394,17 @@ test('15. Ateşli Hayalet dodges randomly left/right on Tap 1 inside screen boun
     assert.equal(Math.sign(movedDx), t1.fieryDodgeDir);
     assert.ok(b2.cx >= 40 && b2.cx <= state.width - 40, `Must remain inside screen bounds (cx=${b2.cx})`);
 
-    // Tap 2 at new live hitbox catches cleanly and awards EXP/score/combo strictly once
-    const t2 = handlePointerTap(state, b2.cx, b2.hitCy, rng);
-    assert.equal(t2.hit, true);
+    // Finish remaining HP at new live hitbox -> catches cleanly and awards EXP/score/combo strictly once
+    let tFinal = t1;
+    while (!g.caught) {
+      state.hitstopTimer = 0;
+      const bNow = getGhostVisualBounds(g, sp, state.swampMesh);
+      tFinal = handlePointerTap(state, bNow.cx, bNow.hitCy, rng);
+    }
+    assert.equal(tFinal.hit, true);
     assert.equal(g.caught, true);
-    assert.ok((t2.xpAwarded ?? 0) > 0);
-    assert.ok(t2.pointsAwarded > 0);
+    assert.ok((tFinal.xpAwarded ?? 0) > 0);
+    assert.ok(tFinal.pointsAwarded > 0);
     assert.equal(state.streak, 1);
   }
 
@@ -422,14 +443,18 @@ test('16. Şakacı Hayalet preserves stage-1 prank fakeout without counting as m
   assert.equal(state.missedCount, 0);
   assert.equal(state.streak, 8);
 
-  const b2 = getGhostVisualBounds(g, sp, state.swampMesh);
-  const t2 = handlePointerTap(state, b2.cx, b2.hitCy, rng);
-  assert.equal(t2.hit, true);
+  let tFinal = t1;
+  while (!g.caught) {
+    state.hitstopTimer = 0;
+    const b2 = getGhostVisualBounds(g, sp, state.swampMesh);
+    tFinal = handlePointerTap(state, b2.cx, b2.hitCy, rng);
+  }
+  assert.equal(tFinal.hit, true);
   assert.equal(g.caught, true);
   assert.equal(state.streak, 9);
 });
 
-test('17. Zengin Hayalet awards weighted 0-2 coins strictly decreasing in probability once per catch', () => {
+test('17. Zengin Hayalet awards weighted 0-2 coins in reward helper and guaranteed Clicker RPG kill gold once per catch', () => {
   assert.equal(WEALTHY_GHOST_COIN_MIN, 0);
   assert.equal(WEALTHY_GHOST_COIN_MAX, 2);
 
@@ -453,39 +478,48 @@ test('17. Zengin Hayalet awards weighted 0-2 coins strictly decreasing in probab
   const state = createInitialState(430, 900, 0, 'normal');
   startGame(state, rng, 15, 'normal', true);
   state.ghosts = [];
+  state.spawnCooldown = 99;
   const g = spawnRandomGhost(state, rng, false, 'wealthy')!;
   advanceFrames(state, 2.0, rng);
   const sp = state.spawnPoints.find((s) => s.id === g.spawnId)!;
-  const b = getGhostVisualBounds(g, sp, state.swampMesh);
-  const tap = handlePointerTap(state, b.cx, b.hitCy, () => 0.95);
+  let tap = handlePointerTap(state, 0, 0, () => 0.95);
+  while (!g.caught) {
+    state.hitstopTimer = 0;
+    const b = getGhostVisualBounds(g, sp, state.swampMesh);
+    tap = handlePointerTap(state, b.cx, b.hitCy, () => 0.95);
+  }
   assert.equal(tap.hit, true);
-  assert.equal(tap.coinsAwarded, 2);
-  assert.equal(state.runCoins, 2);
+  assert.ok((tap.coinsAwarded ?? 0) > 0, 'Wealthy kill must award guaranteed Clicker RPG gold');
+  const coinsAfterKill = state.runCoins;
+  assert.equal(coinsAfterKill, tap.coinsAwarded);
 
   // Repeated tap on dying ghost must never double-award coins
-  handlePointerTap(state, b.cx, b.hitCy, () => 0.95);
-  assert.equal(state.runCoins, 2);
+  const bDead = getGhostVisualBounds(g, sp, state.swampMesh);
+  handlePointerTap(state, bDead.cx, bDead.hitCy, () => 0.95);
+  assert.equal(state.runCoins, coinsAfterKill);
 });
 
-test('18. Level 20 Dev Hayalet Boss: exact 100 HP, 100 taps, no passive decay, +1 attack counter, 0 EXP on attack', () => {
+test('18. Level 20 Dev Hayalet Boss: Clicker RPG HP, Hero Attack Power 2 per tap, no passive decay, +1 attack counter, 0 EXP on attack', () => {
   const rng = makeSeededRng(2020);
+  const expectedBoss20Hp = getBossMaxHp(20, 'normal');
   const state = createInitialState(430, 900, 0, 'normal');
   startGame(state, rng, 20, 'normal', true);
   const boss =
     state.ghosts.find((g) => g.isBoss && g.boss) ?? spawnBossForLevel(state, rng);
   assert.equal(boss.kind, 'giant');
-  assert.equal(boss.boss?.hp, 100);
-  assert.equal(boss.boss?.maxHp, 100);
+  assert.equal(boss.boss?.hp, expectedBoss20Hp);
+  assert.equal(boss.boss?.maxHp, expectedBoss20Hp);
 
-  // Passive time passage NEVER decreases Boss HP
+  // Passive time passage NEVER decreases Boss HP (with Hero auto-attack isolated)
   advanceFrames(state, 4.0, rng);
-  assert.equal(boss.boss?.hp, 100);
+  assert.equal(boss.boss?.hp, expectedBoss20Hp);
 
   // Step until Boss completes exactly 1 foreground strike attack
   state.streak = 5;
   const xpBeforeAttack = state.runXp;
   let observedAttack = false;
   for (let i = 0; i < 600; i++) {
+    state.heroAutoAttack.timer = -999;
     const ev = stepGame(state, 0.04, rng);
     if (ev.bossAttacked) {
       observedAttack = true;
@@ -502,18 +536,19 @@ test('18. Level 20 Dev Hayalet Boss: exact 100 HP, 100 taps, no passive decay, +
   advanceFrames(state, 0.5, rng);
   assert.equal(state.missedCount, 1, 'Multi-frame strike animation must never double-count');
 
-  // Tap 99 times -> HP decreases by 1 per tap to 1, reward NOT granted yet
+  // Tap until 1 blow remains -> HP decreases by HERO_BASE_ATTACK_POWER per tap, reward NOT granted yet
   const sp = state.spawnPoints.find((s) => s.id === boss.spawnId)!;
-  for (let tapIdx = 1; tapIdx <= 99; tapIdx++) {
+  const totalTaps = Math.ceil(expectedBoss20Hp / HERO_BASE_ATTACK_POWER);
+  for (let tapIdx = 1; tapIdx < totalTaps; tapIdx++) {
     const b = getGhostVisualBounds(boss, sp, state.swampMesh);
     const res = handlePointerTap(state, b.cx, b.hitCy, rng);
     assert.equal(res.bossHit, true);
     assert.equal(res.bossDefeated, false);
-    assert.equal(boss.boss?.hp, 100 - tapIdx);
+    assert.equal(boss.boss?.hp, expectedBoss20Hp - tapIdx * HERO_BASE_ATTACK_POWER);
   }
   const scoreBeforeKill = state.score;
 
-  // 100th tap defeats Dev Boss and grants reward strictly once
+  // Final tap defeats Dev Boss and grants reward strictly once
   const bFinal = getGhostVisualBounds(boss, sp, state.swampMesh);
   const killRes = handlePointerTap(state, bFinal.cx, bFinal.hitCy, rng);
   assert.equal(killRes.bossDefeated, true);

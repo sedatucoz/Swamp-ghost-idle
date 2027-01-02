@@ -844,7 +844,7 @@ export function GhostShopModal({
                     aria-selected={isActive}
                     onClick={() => setActiveTab(tab.id)}
                     className="w-full !min-w-0 !h-[36px] sm:!h-[40px]"
-                    textClassName="!px-1.5 !text-[9.5px] sm:!text-[11px]"
+                    textClassName="!px-1 max-w-full overflow-hidden !text-[8.5px] min-[390px]:!text-[9.5px] sm:!text-[11px]"
                   >
                     <span className="hidden sm:inline truncate">{tab.label}</span>
                     <span className="sm:hidden truncate">{tab.shortLabel}</span>
@@ -1029,7 +1029,7 @@ export function GhostShopModal({
                           key={abilityId}
                           data-testid={`magic-item-card-${abilityId}`}
                           title={`${accessibleItemName} · ${def.description}`}
-                          className={`swamp-deal-card-gold relative rounded-2xl p-1.5 sm:p-2.5 flex flex-col items-center justify-between gap-1.5 sm:gap-2 ${
+                          className={`swamp-deal-card-gold relative h-full min-w-0 overflow-hidden rounded-2xl p-1.5 sm:p-2.5 flex flex-col items-center justify-between gap-1.5 sm:gap-2 ${
                             fxActive ? 'shop-purchase-success-card' : ''
                           }`}
                         >
@@ -1203,7 +1203,7 @@ export function GhostShopModal({
                           key="normal"
                           data-testid="shop-chest-card-normal"
                           title={normalDef.name}
-                          className="swamp-deal-card-gold relative rounded-2xl p-1.5 sm:p-2.5 flex flex-col items-center justify-between gap-1.5 sm:gap-2"
+                          className="swamp-deal-card-gold relative h-full min-w-0 overflow-hidden rounded-2xl p-1.5 sm:p-2.5 flex flex-col items-center justify-between gap-1.5 sm:gap-2"
                         >
                           <div className="w-full flex items-center justify-between gap-1 min-h-[18px]">
                             <span
@@ -1292,7 +1292,7 @@ export function GhostShopModal({
                           key={offer.chestType}
                           data-testid={`shop-chest-card-${offer.chestType}`}
                           title={`${offer.name} · ${offer.subtitle}`}
-                          className={`relative rounded-2xl p-1.5 sm:p-2.5 flex flex-col items-center justify-between gap-1.5 sm:gap-2 ${
+                          className={`relative h-full min-w-0 overflow-hidden rounded-2xl p-1.5 sm:p-2.5 flex flex-col items-center justify-between gap-1.5 sm:gap-2 ${
                             isCrystal ? 'swamp-deal-card-crystal' : 'swamp-deal-card-gold'
                           } ${fxActive ? 'shop-purchase-success-card' : ''}`}
                         >
@@ -1492,16 +1492,16 @@ export function GhostShopModal({
                             data-testid={`daily-mixed-deal-card-${offer.id}`}
                             data-deal-currency={offer.currency}
                             title={`${offer.title} · ${offer.description}`}
-                            className={`relative rounded-2xl p-1.5 sm:p-2.5 flex flex-col items-center justify-between gap-1.5 sm:gap-2 ${
+                            className={`relative h-full min-w-0 overflow-hidden rounded-2xl p-1.5 sm:p-2.5 flex flex-col items-center justify-between gap-1.5 sm:gap-2 ${
                               isGold ? 'swamp-deal-card-gold' : 'swamp-deal-card-crystal'
                             } ${fxActive ? 'shop-purchase-success-card' : ''}`}
                           >
                             {renderPurchaseSuccessBadge(fxKey)}
 
                             {/* Top Label + Orange Discount Pill */}
-                            <div className="w-full flex items-center justify-between gap-0.5 min-h-[16px]">
+                            <div className="w-full min-w-0 flex items-center justify-between gap-1 min-h-[16px]">
                               <span
-                                className={`inline-flex items-center gap-0.5 text-[6.5px] sm:text-[9px] font-black uppercase tracking-[-0.02em] sm:tracking-tight whitespace-nowrap ${
+                                className={`min-w-0 flex-1 inline-flex items-center gap-0.5 text-[6px] min-[390px]:text-[7px] sm:text-[9px] font-black uppercase tracking-[-0.02em] sm:tracking-tight ${
                                   isGold ? 'text-[#FDE68A]' : 'text-[#7AF2E8]'
                                 }`}
                               >
@@ -1510,11 +1510,14 @@ export function GhostShopModal({
                                 ) : (
                                   <SwampCrystalIcon className="w-2.5 h-2.5 sm:w-3 sm:h-3 shrink-0" />
                                 )}
-                                <span>
+                                <span className="hidden sm:inline truncate">
                                   {isGold ? 'ALTIN FIRSATI' : 'KRİSTAL FIRSATI'}
                                 </span>
+                                <span className="sm:hidden truncate">
+                                  {isGold ? 'ALTIN' : 'KRİSTAL'}
+                                </span>
                               </span>
-                              <span className="rounded-md border border-[#FDBA74]/85 bg-gradient-to-b from-[#F97316] to-[#B9380C] px-1 py-[1px] font-mono-num text-[8px] sm:text-[9.5px] font-black text-[#FFF7ED] shadow-[0_2px_5px_rgba(0,0,0,0.45)] shrink-0 tabular-nums">
+                              <span className="rounded-md border border-[#FDBA74]/85 bg-gradient-to-b from-[#F97316] to-[#B9380C] px-1 py-[1px] font-mono-num text-[7.5px] min-[390px]:text-[8px] sm:text-[9.5px] font-black text-[#FFF7ED] shadow-[0_2px_5px_rgba(0,0,0,0.45)] shrink-0 tabular-nums">
                                 -%{pricing.effectiveCombinedDiscountPercent}
                               </span>
                             </div>
@@ -1595,7 +1598,7 @@ export function GhostShopModal({
                     <article
                       data-testid="daily-deal-free-gift"
                       title={dailyDeals.freeGift.title}
-                      className={`swamp-deal-card-crystal relative rounded-2xl p-1.5 sm:p-2.5 flex flex-col items-center justify-between gap-1.5 sm:gap-2 !border-[#34D399]/80 ${
+                      className={`swamp-deal-card-crystal relative h-full min-w-0 overflow-hidden rounded-2xl p-1.5 sm:p-2.5 flex flex-col items-center justify-between gap-1.5 sm:gap-2 !border-[#34D399]/80 ${
                         isPurchaseFxActive('daily-free') ? 'shop-purchase-success-card' : ''
                       }`}
                     >
@@ -1642,17 +1645,18 @@ export function GhostShopModal({
                     <article
                       data-testid="daily-deal-discount"
                       title={dailyDeals.discount.title}
-                      className={`swamp-deal-card-gold relative rounded-2xl p-1.5 sm:p-2.5 flex flex-col items-center justify-between gap-1.5 sm:gap-2 ${
+                      className={`swamp-deal-card-gold relative h-full min-w-0 overflow-hidden rounded-2xl p-1.5 sm:p-2.5 flex flex-col items-center justify-between gap-1.5 sm:gap-2 ${
                         isPurchaseFxActive('daily-discount') ? 'shop-purchase-success-card' : ''
                       }`}
                     >
                       {renderPurchaseSuccessBadge('daily-discount')}
-                      <div className="w-full flex items-center justify-between gap-0.5 min-h-[16px]">
-                        <span className="inline-flex items-center gap-0.5 text-[6.5px] sm:text-[9px] font-black uppercase tracking-[-0.02em] sm:tracking-tight text-[#FDE68A] whitespace-nowrap">
+                      <div className="w-full min-w-0 flex items-center justify-between gap-1 min-h-[16px]">
+                        <span className="min-w-0 flex-1 inline-flex items-center gap-0.5 text-[6px] min-[390px]:text-[7px] sm:text-[9px] font-black uppercase tracking-[-0.02em] sm:tracking-tight text-[#FDE68A]">
                           <ShopGoldCoinIcon className="w-2.5 h-2.5 sm:w-3 sm:h-3 shrink-0" />
-                          <span>ALTIN FIRSATI</span>
+                          <span className="hidden sm:inline truncate">ALTIN FIRSATI</span>
+                          <span className="sm:hidden truncate">ALTIN</span>
                         </span>
-                        <span className="rounded-md border border-[#FDBA74]/85 bg-gradient-to-b from-[#F97316] to-[#B9380C] px-1 py-[1px] font-mono-num text-[8px] sm:text-[9.5px] font-black text-[#FFF7ED] shrink-0">
+                        <span className="rounded-md border border-[#FDBA74]/85 bg-gradient-to-b from-[#F97316] to-[#B9380C] px-1 py-[1px] font-mono-num text-[7.5px] min-[390px]:text-[8px] sm:text-[9.5px] font-black text-[#FFF7ED] shrink-0 tabular-nums">
                           -%{dailyDeals.discount.discountPercent}
                         </span>
                       </div>
@@ -1709,7 +1713,7 @@ export function GhostShopModal({
                     <article
                       data-testid="daily-deal-crystal"
                       title={dailyDeals.crystalDeal.title}
-                      className={`swamp-deal-card-crystal relative rounded-2xl p-1.5 sm:p-2.5 flex flex-col items-center justify-between gap-1.5 sm:gap-2 ${
+                      className={`swamp-deal-card-crystal relative h-full min-w-0 overflow-hidden rounded-2xl p-1.5 sm:p-2.5 flex flex-col items-center justify-between gap-1.5 sm:gap-2 ${
                         isPurchaseFxActive('daily-crystal') ? 'shop-purchase-success-card' : ''
                       }`}
                     >
@@ -1776,7 +1780,7 @@ export function GhostShopModal({
                           key={offer.id}
                           data-testid={`special-offer-card-${offer.id}`}
                           title={`${offer.name} · ${offer.description}`}
-                          className={`swamp-deal-card-crystal relative rounded-2xl p-1.5 sm:p-2.5 flex flex-col items-center justify-between gap-1.5 sm:gap-2 ${
+                          className={`swamp-deal-card-crystal relative h-full min-w-0 overflow-hidden rounded-2xl p-1.5 sm:p-2.5 flex flex-col items-center justify-between gap-1.5 sm:gap-2 ${
                             fxActive ? 'shop-purchase-success-card' : ''
                           }`}
                         >
@@ -2353,7 +2357,7 @@ export function GhostShopModal({
                           data-testid="shop-helper-card-helper_phoenix"
                           onClick={() => setPhoenixDetailOpen(true)}
                           aria-label={`Efsanevi Anka Hayaleti - ${phoenixOwned ? (phoenixEquipped ? 'Aktif Yardımcı' : 'Sahip olundu') : phoenixPrice}`}
-                          className={`group relative rounded-2xl border-2 p-1.5 sm:p-2 flex flex-col items-center justify-between gap-1 text-center transition hover:brightness-110 active:scale-[0.98] cursor-pointer ${
+                          className={`group relative h-full min-w-0 overflow-hidden rounded-2xl border-2 p-1.5 sm:p-2 flex flex-col items-center justify-between gap-1 text-center transition hover:brightness-110 active:scale-[0.98] cursor-pointer ${
                             phoenixEquipped
                               ? 'border-[#34D399] bg-gradient-to-b from-[#173B2F] to-[#0B1D1B] shadow-[0_0_14px_rgba(52,211,153,0.28)]'
                               : 'border-[#F5C95B]/80 bg-gradient-to-b from-[#33180D] via-[#21110C] to-[#130C0B] shadow-[0_4px_14px_rgba(245,158,11,0.18)]'
@@ -2380,7 +2384,7 @@ export function GhostShopModal({
                           </span>
 
                           <span
-                            className={`w-full py-0.5 sm:py-1 px-1 rounded-lg text-[8px] sm:text-[10px] font-black truncate ${
+                            className={`mt-auto w-full py-0.5 sm:py-1 px-1 rounded-lg text-[8px] sm:text-[10px] font-black truncate ${
                               phoenixEquipped
                                 ? 'bg-[#0C362C] border border-[#34D399]/70 text-[#A7F3D0]'
                                 : phoenixOwned
@@ -2417,7 +2421,7 @@ export function GhostShopModal({
                               data-testid={`shop-helper-card-${def.id}`}
                               onClick={() => setInspectedHelperId(DRAGON_HELPER_ID)}
                               aria-label={`${def.name} 5 aşamalı detaylarını aç`}
-                              className={`group relative rounded-2xl border-2 p-1.5 sm:p-2 flex flex-col items-center justify-between gap-1 text-center transition hover:brightness-110 active:scale-[0.98] cursor-pointer ${
+                              className={`group relative h-full min-w-0 overflow-hidden rounded-2xl border-2 p-1.5 sm:p-2 flex flex-col items-center justify-between gap-1 text-center transition hover:brightness-110 active:scale-[0.98] cursor-pointer ${
                                 equipped
                                   ? 'border-[#34D399] bg-gradient-to-b from-[#173B2F] to-[#0B1D1B] shadow-[0_0_14px_rgba(52,211,153,0.28)]'
                                   : 'border-[#F59E0B]/80 bg-gradient-to-b from-[#2B160D] via-[#1B1822] to-[#11171D] shadow-[0_4px_14px_rgba(245,158,11,0.18)]'
@@ -2444,12 +2448,24 @@ export function GhostShopModal({
                                 />
                               </div>
 
-                              <span className="w-full text-[8.5px] sm:text-[11px] font-extrabold text-[#FEF3C7] leading-[1.15] line-clamp-2 min-h-[20px] sm:min-h-[26px] flex items-center justify-center">
-                                {dragonOwned ? currentStage.name : 'Efsanevi Ejderha'}
-                              </span>
+                              <div className="w-full flex flex-col items-center justify-center gap-[2px] min-h-[20px] sm:min-h-[26px]">
+                                <span className="w-full text-[8.5px] sm:text-[11px] font-extrabold text-[#FEF3C7] leading-[1.12] line-clamp-1">
+                                  {dragonOwned ? currentStage.name : 'Efsanevi Ejderha'}
+                                </span>
+                                <span
+                                  data-testid="shop-dragon-level5-price-tag"
+                                  className="w-full text-[6px] min-[390px]:text-[6.8px] sm:text-[8.5px] font-extrabold text-[#FDE68A]/90 font-mono-num tracking-[-0.03em] sm:tracking-normal whitespace-nowrap leading-none"
+                                >
+                                  Sv.5:{' '}
+                                  {resolvedDragonCatalog.nextSingleUpgrade?.toLevel === 5
+                                    ? resolvedDragonCatalog.nextSingleUpgrade.displayPrice
+                                    : getDragonEvolutionStage(5).upgradeFromPrevious
+                                        ?.defaultTargetPriceTry ?? '239,99 TL'}
+                                </span>
+                              </div>
 
                               <span
-                                className={`w-full py-0.5 sm:py-1 px-1 rounded-lg text-[8px] sm:text-[10px] font-black truncate ${
+                                className={`mt-auto w-full py-0.5 sm:py-1 px-1 rounded-lg text-[8px] sm:text-[10px] font-black truncate ${
                                   equipped
                                     ? 'bg-[#0C362C] border border-[#34D399]/70 text-[#A7F3D0]'
                                     : dragonOwned
@@ -2462,16 +2478,6 @@ export function GhostShopModal({
                                   : dragonOwned
                                   ? `Sv.${dragonLevel}/5`
                                   : starter.displayPrice}
-                              </span>
-                              <span
-                                data-testid="shop-dragon-level5-price-tag"
-                                className="w-full text-[7px] sm:text-[8.5px] font-extrabold text-[#FDE68A]/90 font-mono-num truncate leading-none"
-                              >
-                                Sv.5:{' '}
-                                {resolvedDragonCatalog.nextSingleUpgrade?.toLevel === 5
-                                  ? resolvedDragonCatalog.nextSingleUpgrade.displayPrice
-                                  : getDragonEvolutionStage(5).upgradeFromPrevious
-                                      ?.defaultTargetPriceTry ?? '239,99 TL'}
                               </span>
                             </button>
                           );
@@ -2516,7 +2522,7 @@ export function GhostShopModal({
                                   ? `${def.name} kilitli — Seviye ${def.unlockLevel} ile açılır`
                                   : `${def.name} 5 aşamalı detaylarını aç`
                               }
-                              className={`group relative rounded-2xl border-2 p-1.5 sm:p-2 flex flex-col items-center justify-between gap-1 text-center transition hover:brightness-110 active:scale-[0.98] cursor-pointer ${
+                              className={`group relative h-full min-w-0 overflow-hidden rounded-2xl border-2 p-1.5 sm:p-2 flex flex-col items-center justify-between gap-1 text-center transition hover:brightness-110 active:scale-[0.98] cursor-pointer ${
                                 equipped
                                   ? 'border-[#34D399] bg-gradient-to-b from-[#14392E] to-[#091B1B] shadow-[0_0_12px_rgba(52,211,153,0.25)]'
                                   : isSilhouetteLocked
@@ -2592,7 +2598,7 @@ export function GhostShopModal({
                               </span>
 
                               <span
-                                className={`w-full py-0.5 sm:py-1 px-1 rounded-lg text-[8px] sm:text-[10px] font-black inline-flex items-center justify-center gap-0.5 truncate ${
+                                className={`mt-auto w-full py-0.5 sm:py-1 px-1 rounded-lg text-[8px] sm:text-[10px] font-black inline-flex items-center justify-center gap-0.5 truncate ${
                                   equipped
                                     ? 'bg-[#0C362C] border border-[#34D399]/70 text-[#A7F3D0]'
                                     : owned
@@ -2646,7 +2652,7 @@ export function GhostShopModal({
                               data-testid={`shop-helper-card-${item.id}`}
                               onClick={() => setInspectedClassicHelperId(item.id)}
                               aria-label={`${item.name} detaylarını aç - ${owned ? `Seviye ${level}` : `${formatNumber(item.price)} altın`}`}
-                              className={`group relative rounded-2xl border-2 p-1.5 sm:p-2 flex flex-col items-center justify-between gap-1 text-center transition hover:brightness-110 active:scale-[0.98] cursor-pointer ${
+                              className={`group relative h-full min-w-0 overflow-hidden rounded-2xl border-2 p-1.5 sm:p-2 flex flex-col items-center justify-between gap-1 text-center transition hover:brightness-110 active:scale-[0.98] cursor-pointer ${
                                 equipped
                                   ? 'border-[#34D399] bg-gradient-to-b from-[#14392E] to-[#091B1B] shadow-[0_0_12px_rgba(52,211,153,0.25)]'
                                   : 'border-[#9B7242]/75 bg-gradient-to-b from-[#2A1D3D] to-[#161025]'
@@ -2677,7 +2683,7 @@ export function GhostShopModal({
                               </span>
 
                               <span
-                                className={`w-full py-0.5 sm:py-1 px-1 rounded-lg text-[8px] sm:text-[10px] font-black inline-flex items-center justify-center gap-0.5 truncate ${
+                                className={`mt-auto w-full py-0.5 sm:py-1 px-1 rounded-lg text-[8px] sm:text-[10px] font-black inline-flex items-center justify-center gap-0.5 truncate ${
                                   equipped
                                     ? 'bg-[#0C362C] border border-[#34D399]/70 text-[#A7F3D0]'
                                     : owned

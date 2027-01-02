@@ -21,6 +21,7 @@ import {
   startGame,
   stepGame,
 } from './engine';
+import { getHeroAttackPower } from './heroAttack';
 import {
   LEVEL_11_20_REFERENCE_GHOST_KINDS,
   getReferenceGhostSpriteSpec,
@@ -71,23 +72,26 @@ test('Levels 11-19 spawn strictly from the 5 non-Boss Level 11-19 ghosts (zero L
   assert.equal(seen18.has('giant'), false, 'Level 18 must never spawn Dev Ghost');
 });
 
-test('Level 20 DEV GHOST BOSS: 100 HP, giant artwork, missed-tap immune, 1 HP per valid tap, defeated on 100th tap, advances cleanly to Level 21', () => {
+test('Level 20 DEV GHOST BOSS: Clicker RPG HP, giant artwork, missed-tap immune, base Hero damage per tap, defeated cleanly at 0 HP', () => {
+  const baseDmg = getHeroAttackPower(0);
+  const expectedL20Hp = getBossMaxHp(20, 'normal');
+  const expectedL10Hp = getBossMaxHp(10, 'normal');
   assert.equal(isBossLevel(20), true);
   assert.equal(getBossTier(20), 2);
-  assert.equal(getBossMaxHp(20), 100);
+  assert.equal(getBossMaxHp(20), expectedL20Hp);
 
   const cfg20 = getBossConfig(20);
   assert.equal(cfg20.kind, 'giant');
   assert.equal(cfg20.name, 'DEV GHOST BOSS');
-  assert.equal(cfg20.maxHp, 100);
-  assert.ok(cfg20.timeLimitSeconds >= 90, 'Level 20 100-HP Boss must have a fair achievable time limit');
-  assert.ok(cfg20.swayFreq < 1.15, 'Level 20 Dev Ghost Boss sway must be calm & readable for 100 taps');
+  assert.equal(cfg20.maxHp, expectedL20Hp);
+  assert.ok(cfg20.timeLimitSeconds >= 90, 'Level 20 Boss must have a fair achievable time limit');
+  assert.ok(cfg20.swayFreq < 1.15, 'Level 20 Dev Ghost Boss sway must be calm & readable');
 
   // Preserve Level 10 Rare Ghost Boss intact
   const cfg10 = getBossConfig(10);
   assert.equal(cfg10.kind, 'rare');
   assert.equal(cfg10.name, 'RARE GHOST BOSS');
-  assert.equal(cfg10.maxHp, 50);
+  assert.equal(cfg10.maxHp, expectedL10Hp);
 
   const rng = makeSeededRng(2020100);
   const state = createInitialState(1280, 720);
@@ -101,64 +105,72 @@ test('Level 20 DEV GHOST BOSS: 100 HP, giant artwork, missed-tap immune, 1 HP pe
   assert.equal(bossGhost.kind, 'giant');
   assert.equal(bossGhost.isBoss, true);
   assert.equal(bossGhost.boss.name, 'DEV GHOST BOSS');
-  assert.equal(bossGhost.boss.hp, 100);
-  assert.equal(bossGhost.boss.maxHp, 100);
-  assert.equal(bossGhost.hp, 100);
-  assert.equal(bossGhost.maxHp, 100);
+  assert.equal(bossGhost.boss.hp, expectedL20Hp);
+  assert.equal(bossGhost.boss.maxHp, expectedL20Hp);
+  assert.equal(bossGhost.hp, expectedL20Hp);
+  assert.equal(bossGhost.maxHp, expectedL20Hp);
   assert.equal(state.ghosts.filter((g) => !g.isBoss).length, 0, 'Ordinary ghosts paused during Level 20 Boss');
 
-  // Verify slow continuous emergence from beneath swamp
+  // Verify slow continuous emergence from beneath swamp (isolate hero auto-attack)
   assert.equal(bossGhost.emergeProgress, 0);
-  for (let i = 0; i < 40; i++) stepGame(state, 0.025, rng);
+  for (let i = 0; i < 40; i++) {
+    state.heroAutoAttack.timer = -999;
+    stepGame(state, 0.025, rng);
+  }
   assert.ok(bossGhost.emergeProgress > 0.45 && bossGhost.emergeProgress < 0.99);
   assert.equal(isGhostTappable(bossGhost), true);
 
   // Advance until Boss is prominently engaged in the swamp
-  for (let i = 0; i < 120; i++) stepGame(state, 0.025, rng);
+  for (let i = 0; i < 120; i++) {
+    state.heroAutoAttack.timer = -999;
+    stepGame(state, 0.025, rng);
+  }
   assert.ok(bossGhost.boss.approachProgress <= BOSS_ENGAGE_PROGRESS);
-  assert.equal(bossGhost.boss.hp, 100, 'Animations and time must never reduce Boss HP');
+  assert.equal(bossGhost.boss.hp, expectedL20Hp, 'Animations and time must never reduce Boss HP');
 
   // Missed taps strictly outside Boss bounds must NOT reduce HP
   for (const [mx, my] of [[10, 10], [1270, 10], [10, 710], [1270, 710]] as const) {
     const miss = handlePointerTap(state, mx, my, rng);
     assert.equal(miss.hit, false);
   }
-  assert.equal(bossGhost.boss.hp, 100);
-  assert.equal(getHudSnapshot(state).boss?.hp, 100);
-  assert.equal(getHudSnapshot(state).boss?.maxHp, 100);
+  assert.equal(bossGhost.boss.hp, expectedL20Hp);
+  assert.equal(getHudSnapshot(state).boss?.hp, expectedL20Hp);
+  assert.equal(getHudSnapshot(state).boss?.maxHp, expectedL20Hp);
   assert.equal(getHudSnapshot(state).boss?.name, 'DEV GHOST BOSS');
 
-  // 99 valid taps reduce HP strictly 100 -> 99 -> ... -> 1 without defeating Boss
+  // Valid taps reduce HP strictly by baseDmg until <= baseDmg remains
   const bossSpawn = state.spawnPoints.find((sp) => sp.id === bossGhost.spawnId)!;
-  for (let hitIdx = 1; hitIdx <= 99; hitIdx++) {
+  const totalTaps = Math.ceil(expectedL20Hp / baseDmg);
+  for (let hitIdx = 1; hitIdx < totalTaps; hitIdx++) {
     const bounds = getGhostVisualBounds(bossGhost, bossSpawn, state.swampMesh);
     const res = handlePointerTap(state, bounds.cx, bounds.hitCy, rng);
-    assert.equal(res.hit, true, `Valid tap ${hitIdx}/100 must hit Dev Ghost Boss`);
+    assert.equal(res.hit, true, `Valid tap ${hitIdx}/${totalTaps} must hit Dev Ghost Boss`);
     assert.equal(res.bossHit, true);
-    assert.equal(res.bossDefeated, false, `Boss must NOT be defeated on tap ${hitIdx}/100`);
-    assert.equal(res.bossHp, 100 - hitIdx);
-    assert.equal(res.bossMaxHp, 100);
-    assert.equal(bossGhost.boss.hp, 100 - hitIdx);
-    assert.equal(bossGhost.hp, 100 - hitIdx);
+    assert.equal(res.bossDefeated, false, `Boss must NOT be defeated on tap ${hitIdx}/${totalTaps}`);
+    assert.equal(res.bossHp, expectedL20Hp - hitIdx * baseDmg);
+    assert.equal(res.bossMaxHp, expectedL20Hp);
+    assert.equal(bossGhost.boss.hp, expectedL20Hp - hitIdx * baseDmg);
+    assert.equal(bossGhost.hp, expectedL20Hp - hitIdx * baseDmg);
     assert.equal(bossGhost.caught, false);
-    assert.equal(getHudSnapshot(state).boss?.hp, 100 - hitIdx);
+    assert.equal(getHudSnapshot(state).boss?.hp, expectedL20Hp - hitIdx * baseDmg);
 
     // Step briefly between taps
+    state.heroAutoAttack.timer = -999;
     stepGame(state, 0.025, rng);
   }
 
-  assert.equal(bossGhost.boss.hp, 1, 'After 99 valid taps Dev Boss must have exactly 1 HP left');
+  assert.ok(bossGhost.boss.hp > 0 && bossGhost.boss.hp <= baseDmg, 'Before final tap Dev Boss must have <= baseDmg HP left');
   assert.equal(bossGhost.caught, false);
   assert.equal(state.score, 0);
 
-  // 100th valid tap defeats the Dev Ghost Boss!
+  // Final valid tap defeats the Dev Ghost Boss!
   const finalBounds = getGhostVisualBounds(bossGhost, bossSpawn, state.swampMesh);
   const killRes = handlePointerTap(state, finalBounds.cx, finalBounds.hitCy, rng);
   assert.equal(killRes.hit, true);
   assert.equal(killRes.bossHit, true);
   assert.equal(killRes.bossDefeated, true);
   assert.equal(killRes.bossHp, 0);
-  assert.equal(killRes.bossMaxHp, 100);
+  assert.equal(killRes.bossMaxHp, expectedL20Hp);
   assert.ok(killRes.pointsAwarded > 0, 'Level 20 Boss defeat must award score');
   assert.equal(bossGhost.caught, true);
   assert.equal(bossGhost.lifecycle, 'dying');

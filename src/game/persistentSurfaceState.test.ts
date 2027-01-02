@@ -173,6 +173,7 @@ test('Full 6-Scenario Persistent Surface Integration with Immersion & Real Tap C
     // STEP 1: Global Descent — entire top line (c=0..40, including corners) descends together!
     triggerGlobalSwampDescent(state.swampMesh);
     for (let s = 0; s < 24; s++) {
+      state.heroAutoAttack.timer = -999;
       stepGame(state, 0.025, () => 0.5);
     }
     assert.equal(state.swampMesh.persistentSurface.phase, 'active');
@@ -206,9 +207,21 @@ test('Full 6-Scenario Persistent Surface Integration with Immersion & Real Tap C
       return { g, sp };
     };
 
+    const tapToCatch = (g: typeof g1.g, sp: typeof g1.sp) => {
+      const tapsNeeded = Math.max(1, Math.ceil(g.hp / 2));
+      let lastRes = { hit: false };
+      for (let t = 0; t < tapsNeeded && !g.caught; t++) {
+        state.hitstopTimer = 0;
+        const b = getGhostVisualBounds(g, sp, state.swampMesh);
+        lastRes = handlePointerTap(state, b.cx, b.hitCy);
+      }
+      return lastRes;
+    };
+
     // STEP 2: First ghost spawns LEFT (18%, back depth) -> swells organically & embeds lower body inside swamp!
     const g1 = placeGhost(0.18, 'normal', 0.0);
     for (let s = 0; s < 40; s++) {
+      state.heroAutoAttack.timer = -999;
       stepGame(state, 0.025, () => 0.5);
     }
     const yLeft1 = sampleSwampMeshHorizonY(state.swampMesh, vp.w * 0.18);
@@ -234,6 +247,7 @@ test('Full 6-Scenario Persistent Surface Integration with Immersion & Real Tap C
     // STEP 3: Second ghost spawns RIGHT (82%, mid/front depth) -> Left stays preserved, Right rises!
     const g2 = placeGhost(0.82, 'normal', 0.55);
     for (let s = 0; s < 40; s++) {
+      state.heroAutoAttack.timer = -999;
       stepGame(state, 0.025, () => 0.5);
     }
     const yLeft2 = sampleSwampMeshHorizonY(state.swampMesh, vp.w * 0.18);
@@ -250,6 +264,7 @@ test('Full 6-Scenario Persistent Surface Integration with Immersion & Real Tap C
     // STEP 4: Third ghost spawns CENTER (50%) -> all three coexist smoothly!
     const g3 = placeGhost(0.50, 'small', 0.12);
     for (let s = 0; s < 40; s++) {
+      state.heroAutoAttack.timer = -999;
       stepGame(state, 0.025, () => 0.5);
     }
     const yLeft3 = sampleSwampMeshHorizonY(state.swampMesh, vp.w * 0.18);
@@ -262,12 +277,12 @@ test('Full 6-Scenario Persistent Surface Integration with Immersion & Real Tap C
     assert.ok(computeMeshHorizonMaxCurvature(state.swampMesh) < 14, `${vp.label} Step 4: gentle rounded curve`);
 
     // STEP 5: Catch Ghost 2 (Right) via REAL handlePointerTap -> ONLY Right lowers; Left & Center stay preserved!
-    const b2 = getGhostVisualBounds(g2.g, g2.sp, state.swampMesh);
-    const tap2 = handlePointerTap(state, b2.cx, b2.hitCy);
+    const tap2 = tapToCatch(g2.g, g2.sp);
     assert.equal(tap2.hit, true, `${vp.label} Step 5: Real tap on Ghost 2 must hit`);
     assert.equal(g2.g.caught, true);
 
     for (let s = 0; s < 55; s++) {
+      state.heroAutoAttack.timer = -999;
       stepGame(state, 0.025, () => 0.5);
     }
     const yLeft4 = sampleSwampMeshHorizonY(state.swampMesh, vp.w * 0.18);
@@ -282,12 +297,11 @@ test('Full 6-Scenario Persistent Surface Integration with Immersion & Real Tap C
     assert.ok(loweredY - yMid4 > 10, `${vp.label} Step 5: Ghost 3 center swell preserved`);
 
     // STEP 6: Catch remaining Ghosts 1 & 3 -> Surface controlledly returns to initial calm horizonY!
-    const b1 = getGhostVisualBounds(g1.g, g1.sp, state.swampMesh);
-    const b3 = getGhostVisualBounds(g3.g, g3.sp, state.swampMesh);
-    assert.equal(handlePointerTap(state, b1.cx, b1.hitCy).hit, true);
-    assert.equal(handlePointerTap(state, b3.cx, b3.hitCy).hit, true);
+    assert.equal(tapToCatch(g1.g, g1.sp).hit, true);
+    assert.equal(tapToCatch(g3.g, g3.sp).hit, true);
 
     for (let s = 0; s < 130; s++) {
+      state.heroAutoAttack.timer = -999;
       stepGame(state, 0.025, () => 0.5);
     }
     assert.equal(state.ghosts.length, 0);
@@ -465,7 +479,7 @@ test('Reference-Sampled Living-Swamp Palette (#677F64, #677F64, #5A4E4E), Multi-
   const state = createInitialState(1280, 720);
   startGame(state, () => 0.5, 1);
 
-  const checkTaps = (kind: GhostKind, expectedTaps: number) => {
+  const checkTaps = (kind: GhostKind) => {
     state.ghosts = [];
     state.spawnPoints = [];
     state.poolSurfaces = [];
@@ -475,10 +489,13 @@ test('Reference-Sampled Living-Swamp Palette (#677F64, #677F64, #5A4E4E), Multi-
     g.emergeProgress = 1;
     const sp = state.spawnPoints.find((s) => s.id === g.spawnId)!;
     for (let s = 0; s < 20; s++) {
+      state.heroAutoAttack.timer = -999;
       stepGame(state, 0.025, () => 0.5);
     }
+    const expectedTaps = Math.max(1, Math.ceil(g.maxHp / 2));
     const beforeScore = state.score;
     for (let t = 1; t <= expectedTaps; t++) {
+      state.hitstopTimer = 0;
       const b = getGhostVisualBounds(g, sp, state.swampMesh);
       const res = handlePointerTap(state, b.cx, b.hitCy);
       assert.equal(res.hit, true, `${kind} tap ${t}/${expectedTaps} must hit`);
@@ -487,10 +504,10 @@ test('Reference-Sampled Living-Swamp Palette (#677F64, #677F64, #5A4E4E), Multi-
     assert.ok(state.score > beforeScore);
   };
 
-  checkTaps('normal', 1);
-  checkTaps('small', 1);
-  checkTaps('tall', 2);
-  checkTaps('fat', 3);
+  checkTaps('normal');
+  checkTaps('small');
+  checkTaps('tall');
+  checkTaps('fat');
 
   startGame(state, () => 0.5, 10);
   const boss = spawnBossForLevel(state, () => 0.5);

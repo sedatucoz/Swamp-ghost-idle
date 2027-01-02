@@ -102,9 +102,10 @@ export const BOSS_HP_PER_TIER = 10;
  */
 export function getBossMaxHp(
   rawLevel: number,
-  difficulty: DifficultyId = DEFAULT_DIFFICULTY
+  difficulty: DifficultyId = DEFAULT_DIFFICULTY,
+  heroAttackPower?: number
 ): number {
-  return computeBossMaxHpForLevel(rawLevel, difficulty);
+  return computeBossMaxHpForLevel(rawLevel, difficulty, heroAttackPower);
 }
 
 /**
@@ -114,11 +115,12 @@ export function getBossMaxHp(
  */
 export function getBossConfig(
   rawLevel: number,
-  difficulty: DifficultyId = DEFAULT_DIFFICULTY
+  difficulty: DifficultyId = DEFAULT_DIFFICULTY,
+  heroAttackPower?: number
 ): BossConfig {
   const level = Math.max(BOSS_LEVEL_INTERVAL, Math.floor(rawLevel));
   const tier = getBossTier(level);
-  const maxHp = getBossMaxHp(level, difficulty);
+  const maxHp = getBossMaxHp(level, difficulty, heroAttackPower);
   const baseRewardPoints = 150 * tier;
   const contentSpec = getBossContentSpec(level);
 
@@ -411,9 +413,10 @@ export function createBossMotionState(
   width: number,
   height: number,
   rng: () => number = Math.random,
-  difficulty: DifficultyId = DEFAULT_DIFFICULTY
+  difficulty: DifficultyId = DEFAULT_DIFFICULTY,
+  heroAttackPower?: number
 ): { boss: BossMotionState; initialProjection: BossApproachProjection } {
-  const cfg = getBossConfig(level, difficulty);
+  const cfg = getBossConfig(level, difficulty, heroAttackPower);
   const attackProfile = getBossAttackProfile(difficulty);
   const lane = (rng() * 2 - 1) * 0.28;
 

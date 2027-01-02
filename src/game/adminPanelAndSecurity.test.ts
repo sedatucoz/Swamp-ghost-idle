@@ -241,12 +241,12 @@ describe('Admin Panel Engine Helpers — Strict Isolation & Full Functionality',
 
   it('supports all 5 Bosses (L10/20/30/40/50) launch, HP modification, and escape boundary test', () => {
     const bossLevels = [10, 20, 30, 40, 50] as const;
-    const expectedHp = [50, 60, 70, 80, 90];
+    const expectedHp = [966, 2538, 4802, 7906, 11932];
     const state = createInitialState(900, 640, 0, 'normal');
 
     bossLevels.forEach((lvl, idx) => {
       startGame(state, fixedRng, lvl, 'normal', true);
-      const cfg = getBossConfig(lvl);
+      const cfg = getBossConfig(lvl, 'normal');
       assert.equal(cfg.maxHp, expectedHp[idx]);
       const bossGhost = state.ghosts.find((g) => g.isBoss);
       assert.ok(bossGhost && bossGhost.boss);
@@ -294,7 +294,7 @@ describe('Admin Panel Engine Helpers — Strict Isolation & Full Functionality',
       assert.ok(spawned, `Expected ${kind} to spawn in Admin Test mode`);
       assert.equal(spawned.kind, kind);
       assert.notEqual(spawned.isBoss, true);
-      assert.equal(spawned.maxHp, defBefore.requiredHits);
+      assert.ok(spawned.maxHp >= defBefore.requiredHits, `Expected positive Clicker RPG maxHp for ${kind}`);
 
       // Registry definition must NEVER be mutated
       const defAfter = getCharacterDefinition(kind);
@@ -370,7 +370,7 @@ describe('Admin Panel Engine Helpers — Strict Isolation & Full Functionality',
 
     const boss50 = adminTriggerLevelIntro(state, { variant: 'boss_intro', level: 50 });
     assert.ok(boss50);
-    assert.equal(boss50.bossHp, getBossConfig(50).maxHp);
+    assert.equal(boss50.bossHp, getBossConfig(50, state.difficulty).maxHp);
 
     // Escape simulation increments missedCount & breaks active combo
     adminSetComboStreak(state, 10);

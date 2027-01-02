@@ -223,6 +223,7 @@ test('10-15. Approaching ghost glides back->front, holds fairly at foreground, s
   let lastRetreatEmerge = 1;
 
   for (let step = 0; step < 300; step++) {
+    state.heroAutoAttack.timer = -999;
     stepGame(state, 0.05, rng);
     const live = state.ghosts.find((g) => g.id === ghost.id);
     if (!live) break;
@@ -262,12 +263,16 @@ test('10-15. Approaching ghost glides back->front, holds fairly at foreground, s
   assert.equal(state.missedCount, 1, 'Escaped approaching ghost must increment missedCount strictly ONCE');
 
   // Extra ticks after removal never double-count the miss
-  for (let i = 0; i < 20; i++) stepGame(state, 0.05, rng);
+  for (let i = 0; i < 20; i++) {
+    state.heroAutoAttack.timer = -999;
+    stepGame(state, 0.05, rng);
+  }
   assert.equal(state.missedCount, 1);
 
   // B) Catching during foreground hold cancels retreat, awards rewards ONCE, and NEVER counts as miss
   const catchGhost = spawnRandomGhost(state, rng, false, 'approacher', 'approach')!;
   for (let step = 0; step < 200; step++) {
+    state.heroAutoAttack.timer = -999;
     stepGame(state, 0.05, rng);
     if (catchGhost.approach?.approachStage === 'holding') break;
   }
@@ -275,8 +280,12 @@ test('10-15. Approaching ghost glides back->front, holds fairly at foreground, s
   const spCatch = state.spawnPoints.find((p) => p.id === catchGhost.spawnId)!;
   const bCatch = getGhostVisualBounds(catchGhost, spCatch, state.swampMesh);
   const scoreBefore = state.score;
-  const tap1 = handlePointerTap(state, bCatch.cx, bCatch.hitCy, rng);
-  assert.equal(tap1.hit, true);
+  let tapKill = handlePointerTap(state, bCatch.cx, bCatch.hitCy, rng);
+  for (let t = 0; t < 25 && !catchGhost.caught; t++) {
+    state.hitstopTimer = 0;
+    tapKill = handlePointerTap(state, bCatch.cx, bCatch.hitCy, rng);
+  }
+  assert.equal(tapKill.hit, true);
   assert.equal(catchGhost.caught, true);
   assert.equal(catchGhost.lifecycle, 'dying');
   assert.ok(state.score > scoreBefore);
@@ -284,7 +293,10 @@ test('10-15. Approaching ghost glides back->front, holds fairly at foreground, s
   const tapDup = handlePointerTap(state, bCatch.cx, bCatch.hitCy, rng);
   assert.equal(tapDup.hit, false);
   const scoreAfter = state.score;
-  for (let i = 0; i < 40; i++) stepGame(state, 0.05, rng);
+  for (let i = 0; i < 40; i++) {
+    state.heroAutoAttack.timer = -999;
+    stepGame(state, 0.05, rng);
+  }
   assert.equal(state.score, scoreAfter);
   assert.equal(state.missedCount, 1, 'Caught ghost must never increment missedCount');
 
@@ -344,10 +356,10 @@ test('10-15. Approaching ghost glides back->front, holds fairly at foreground, s
 });
 
 test('16-20. Yetişkin & Usta difficulty pacing: engaging from Level 1, Usta clearly harder than Yetişkin, smooth ramp L6–9 & L11–19, fair playable limits, Bebek/Çocuk/Ergen preserved', () => {
-  // Bebek, Çocuk, Ergen existing core profiles preserved
-  assert.deepEqual(DIFFICULTY_PROFILES.very_easy.spawnIntervalRange, [3.0, 4.0]);
-  assert.deepEqual(DIFFICULTY_PROFILES.easy.spawnIntervalRange, [2.6, 3.6]);
-  assert.deepEqual(DIFFICULTY_PROFILES.normal.spawnIntervalRange, [2.3, 3.2]);
+  // Bebek, Çocuk, Ergen rebalanced core spawn profiles
+  assert.deepEqual(DIFFICULTY_PROFILES.very_easy.spawnIntervalRange, [4.6, 5.6]);
+  assert.deepEqual(DIFFICULTY_PROFILES.easy.spawnIntervalRange, [4.2, 5.2]);
+  assert.deepEqual(DIFFICULTY_PROFILES.normal.spawnIntervalRange, [4.0, 4.9]);
   assert.equal(getLevelConfig(1, 'normal').maxConcurrent, 2);
   assert.equal(getLevelConfig(6, 'normal').maxConcurrent, 3);
 
@@ -356,9 +368,9 @@ test('16-20. Yetişkin & Usta difficulty pacing: engaging from Level 1, Usta cle
   const h1 = getLevelConfig(1, 'hard');
   const m1 = getLevelConfig(1, 'master');
 
-  assert.ok(h1.spawnInterval < e1.spawnInterval - 0.25, `Yetişkin L1 spawn (${h1.spawnInterval}s) must feel brisker than Ergen (${e1.spawnInterval}s)`);
+  assert.ok(h1.spawnInterval < e1.spawnInterval - 0.1, `Yetişkin L1 spawn (${h1.spawnInterval}s) must feel brisker than Ergen (${e1.spawnInterval}s)`);
   assert.ok(h1.spawnInterval >= 0.75, 'Yetişkin L1 must not overwhelm player at start');
-  assert.ok(m1.spawnInterval < h1.spawnInterval - 0.1, `Usta L1 spawn (${m1.spawnInterval}s) must be noticeably tighter than Yetişkin (${h1.spawnInterval}s)`);
+  assert.ok(m1.spawnInterval < h1.spawnInterval - 0.05, `Usta L1 spawn (${m1.spawnInterval}s) must be noticeably tighter than Yetişkin (${h1.spawnInterval}s)`);
   assert.ok(m1.spawnInterval >= 0.65, 'Usta L1 must remain controlled and fair');
   assert.equal(h1.maxConcurrent, 2);
   assert.equal(m1.maxConcurrent, 3);

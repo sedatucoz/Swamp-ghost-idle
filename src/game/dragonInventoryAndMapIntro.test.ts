@@ -138,16 +138,33 @@ test('Dragon uses true continuous attack intervals (0.95s down to 0.55s) and fir
   };
   const state = createInitialState(400, 720, 0, 'normal');
   startGame(state, rng, 1, 'normal', false);
-  for (let i = 0; i < 6; i++) spawnRandomGhost(state, rng);
-  for (let i = 0; i < 12; i++) stepGame(state, 0.04, rng);
+  state.ghosts = [];
+  state.spawnPoints = [];
+  state.poolSurfaces = [];
+  for (let i = 0; i < 6; i++) {
+    const g = spawnRandomGhost(state, rng);
+    if (g) {
+      g.hp = 2;
+      g.maxHp = 2;
+    }
+  }
+  for (let i = 0; i < 12; i++) {
+    state.heroAutoAttack.timer = -999;
+    stepGame(state, 0.04, rng);
+  }
   setActiveHelperCompanion(state, DRAGON_HELPER_ID, 1, true);
 
   let strikesObserved = 0;
   let lastCaught = state.caughtCount;
   for (let i = 0; i < 80; i++) {
     if (state.ghosts.filter((g) => !g.caught && g.lifecycle !== 'dying').length < 3) {
-      spawnRandomGhost(state, rng);
+      const g = spawnRandomGhost(state, rng);
+      if (g) {
+        g.hp = 2;
+        g.maxHp = 2;
+      }
     }
+    state.heroAutoAttack.timer = -999;
     stepGame(state, 0.04, rng); // 3.2 seconds total -> Stage 1 Dragon (0.95s) fires >= 2 cycles!
     if (state.caughtCount > lastCaught) {
       strikesObserved++;
@@ -158,8 +175,8 @@ test('Dragon uses true continuous attack intervals (0.95s down to 0.55s) and fir
   assert.equal(finalHud.helperCompanion?.isContinuousAttack, true);
   assert.equal(finalHud.helperCompanion?.autoAttackIntervalSec, 0.95);
   assert.ok(
-    strikesObserved >= 2,
-    `Expected Dragon continuous attack to fire multiple cycles within 3.2s, observed ${strikesObserved}`
+    state.helperCompanion.autoCatchCount >= 2 && strikesObserved >= 2,
+    `Expected Dragon continuous attack to fire multiple cycles within 3.2s, observed ${strikesObserved} catches / ${state.helperCompanion.autoCatchCount} attacks`
   );
 });
 

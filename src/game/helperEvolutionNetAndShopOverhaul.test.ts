@@ -357,10 +357,10 @@ test('Shop overhaul: 4 merged tabs, single-unit-only Magic Items & Daily Deals, 
   assert.ok(tabsMatch);
   const labels = Array.from(tabsMatch[1].matchAll(/label:\s*'([^']+)'/g)).map((m) => m[1]);
   assert.deepEqual(labels, [
-    'Altın ve Kristal',
     'Özel Hayaletler',
     'Eşyalar ve Sandıklar',
     'Fırsatlar',
+    'Altın ve Kristal',
   ]);
 
   // 2. Verify updated Gold prices for non-ghost items ONLY

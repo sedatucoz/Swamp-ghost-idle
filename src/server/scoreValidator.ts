@@ -133,7 +133,7 @@ export interface MigrationValidationResult {
 
 const SESSION_ID_REGEX = /^[a-zA-Z0-9_-]{8,64}$/;
 const MAX_SCORE = 5_000_000;
-const MAX_LEVEL = 500;
+const MAX_LEVEL = 1000;
 const MAX_COMBO = 5_000;
 const MAX_CAUGHT = 50_000;
 const MAX_DURATION_SEC = 86_400;

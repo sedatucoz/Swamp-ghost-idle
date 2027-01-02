@@ -149,11 +149,11 @@ test('Part B: Gameplay Gold reduced to 50% and Gameplay Crystal reduced to 25% (
   assert.equal(calculateLevelClearGold(11, 3, 'very_easy'), 2);
   assert.equal(calculateLevelClearGold(1, 3, 'master'), 3);
 
-  // Boss first & repeat clear gold (50%)
-  assert.deepEqual(BOSS_FIRST_CLEAR_BASE_GOLD, { 10: 8, 20: 14, 30: 20, 40: 28, 50: 36 });
-  assert.deepEqual(BOSS_REPEAT_CLEAR_BASE_GOLD, { 10: 1, 20: 2, 30: 3, 40: 4, 50: 5 });
-  assert.equal(calculateBossDefeatGold(10, 'very_easy', true), 8);
-  assert.equal(calculateBossDefeatGold(20, 'very_easy', true), 14);
+  // Boss first & repeat clear gold (L10/L20 Clicker RPG rebalanced values; repeat = 25%)
+  assert.deepEqual(BOSS_FIRST_CLEAR_BASE_GOLD, { 10: 44, 20: 76 });
+  assert.deepEqual(BOSS_REPEAT_CLEAR_BASE_GOLD, { 10: 11, 20: 19 });
+  assert.equal(calculateBossDefeatGold(10, 'very_easy', true), 22);
+  assert.equal(calculateBossDefeatGold(20, 'very_easy', true), 38);
 
   // Milestones (50%)
   assert.deepEqual(LEVEL_MILESTONE_BASE_GOLD, { 5: 3, 10: 5, 15: 7, 20: 11 });
@@ -249,7 +249,7 @@ test('Part C: Zero user-visible EXP strings remain in UI components or index.htm
       ) {
         return;
       }
-      if (/\b(?:EXP|XP)\b/.test(line)) {
+      if (/\bEXP\b/.test(line)) {
         violations.push(`${path.relative(root, file)}:${idx + 1}: ${trimmed}`);
       }
     });

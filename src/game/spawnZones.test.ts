@@ -358,6 +358,7 @@ test('5 & 6. Ghost sizes, perspective scaling, animations, and tap/catch behavio
 
       // Advance simulation so emerge / approach animations progress naturally
       for (let step = 0; step < 30; step++) {
+        state.heroAutoAttack.timer = -999;
         stepGame(state, 0.05, rng);
       }
       assert.ok(g.emergeProgress > 0.5, `${mode} (${zone}) ghost should animate cleanly upward`);
@@ -367,9 +368,13 @@ test('5 & 6. Ghost sizes, perspective scaling, animations, and tap/catch behavio
       assert.ok(sp);
       const bounds = getGhostVisualBounds(g, sp, state.swampMesh);
 
-      const tap = handlePointerTap(state, bounds.cx, bounds.hitCy, rng);
+      let tap = handlePointerTap(state, bounds.cx, bounds.hitCy, rng);
       assert.equal(tap.hit, true, `Tap on ${mode} (${zone}) ghost at (${bounds.cx.toFixed(1)}, ${bounds.hitCy.toFixed(1)}) must register`);
-      assert.equal(g.caught, true, `Single-hit normal ghost in ${zone} must be caught`);
+      for (let t = 0; t < 25 && !g.caught; t++) {
+        state.hitstopTimer = 0;
+        tap = handlePointerTap(state, bounds.cx, bounds.hitCy, rng);
+      }
+      assert.equal(g.caught, true, `Normal ghost in ${zone} must be caught across Clicker RPG HP`);
       assert.equal(state.caughtCount, 1);
       scoresByZone[zone] = state.score;
     }

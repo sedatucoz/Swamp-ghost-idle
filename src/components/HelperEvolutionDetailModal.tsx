@@ -80,6 +80,16 @@ export function HelperEvolutionDetailModal({
   onClose,
 }: HelperEvolutionDetailModalProps) {
   const actionLockRef = useRef(false);
+  const actionLockTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (actionLockTimerRef.current !== null) {
+        window.clearTimeout(actionLockTimerRef.current);
+        actionLockTimerRef.current = null;
+      }
+    };
+  }, []);
 
   useEffect(() => {
     if (!open) return;
@@ -125,8 +135,12 @@ export function HelperEvolutionDetailModal({
     try {
       fn();
     } finally {
-      window.setTimeout(() => {
+      if (actionLockTimerRef.current !== null) {
+        window.clearTimeout(actionLockTimerRef.current);
+      }
+      actionLockTimerRef.current = window.setTimeout(() => {
         actionLockRef.current = false;
+        actionLockTimerRef.current = null;
       }, 260);
     }
   };

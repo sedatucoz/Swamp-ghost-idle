@@ -242,12 +242,16 @@ test('Gameplay: ghost never caught twice, EXP never doubled, combo never increas
   state.poolSurfaces = [];
   state.spawnCooldown = 999;
 
-  // Multi-tap ghost (tall = 2 hits): hit 1 must NOT increment combo, caughtCount, or EXP
+  // Multi-tap ghost (tall with Clicker RPG HP): partial hit must NOT increment combo, caughtCount, or EXP
   const tall = spawnRandomGhost(state, rng, false, 'tall', 'emerge', { forcedNx: 0.5 })!;
   assert.ok(tall);
-  for (let i = 0; i < 30; i++) stepGame(state, 0.05, rng);
+  for (let i = 0; i < 30; i++) {
+    state.heroAutoAttack.timer = -999;
+    stepGame(state, 0.05, rng);
+  }
   const tallSp = state.spawnPoints.find((s) => s.id === tall.spawnId)!;
   const tallBounds = getGhostVisualBounds(tall, tallSp, state.swampMesh);
+  const startHp = tall.hp;
 
   // Missed tap far from ghost -> combo stays 0
   const missTap = handlePointerTap(state, 10, 10, rng);
@@ -255,18 +259,22 @@ test('Gameplay: ghost never caught twice, EXP never doubled, combo never increas
   assert.equal(state.streak, 0);
   assert.equal(state.runXp, 0);
 
-  // Hit 1 of 2 on tall ghost -> damages HP (2 -> 1), does NOT award catch/EXP/combo
+  // Hit 1 on tall ghost -> damages HP by Hero Attack Power (2), does NOT award catch/EXP/combo
   const hit1 = handlePointerTap(state, tallBounds.cx, tallBounds.hitCy, rng);
   assert.equal(hit1.hit, true);
-  assert.equal(tall.hp, 1);
+  assert.equal(tall.hp, startHp - 2);
   assert.equal(tall.caught, false);
   assert.equal(state.caughtCount, 0);
   assert.equal(state.runXp, 0);
   assert.equal(state.streak, 0);
 
-  // Hit 2 of 2 -> catches ghost, awards EXP & score once
-  const hit2 = handlePointerTap(state, tallBounds.cx, tallBounds.hitCy, rng);
-  assert.equal(hit2.hit, true);
+  // Remaining taps catch ghost, award EXP & score strictly once
+  let finalHit = hit1;
+  for (let t = 0; t < 25 && !tall.caught; t++) {
+    state.hitstopTimer = 0;
+    finalHit = handlePointerTap(state, tallBounds.cx, tallBounds.hitCy, rng);
+  }
+  assert.equal(finalHit.hit, true);
   assert.equal(tall.caught, true);
   assert.equal(state.caughtCount, 1);
   const xpAfterCatch = state.runXp;
@@ -389,11 +397,18 @@ test('Gameplay: per-difficulty map progression stays isolated and helper compani
   state.spawnCooldown = 999;
 
   const g = spawnRandomGhost(state, rng, false, 'normal', 'emerge', { forcedNx: 0.5 })!;
-  for (let i = 0; i < 25; i++) stepGame(state, 0.05, rng);
+  for (let i = 0; i < 25; i++) {
+    state.heroAutoAttack.timer = -999;
+    stepGame(state, 0.05, rng);
+  }
   const sp = state.spawnPoints.find((p) => p.id === g.spawnId)!;
   const bounds = getGhostVisualBounds(g, sp, state.swampMesh);
 
-  const tap = handlePointerTap(state, bounds.cx, bounds.hitCy, rng);
+  let tap = handlePointerTap(state, bounds.cx, bounds.hitCy, rng);
+  for (let t = 0; t < 25 && !g.caught; t++) {
+    state.hitstopTimer = 0;
+    tap = handlePointerTap(state, bounds.cx, bounds.hitCy, rng);
+  }
   assert.equal(tap.hit, true);
   assert.equal(g.caught, true);
   assert.equal(state.caughtCount, 1);

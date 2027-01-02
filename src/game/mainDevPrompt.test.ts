@@ -323,14 +323,14 @@ describe('SWAMP GHOST – Main Development Prompt (Sections 12–15)', () => {
       `Boss dark lanterns (${minBossHeight.toFixed(2)}%) must remain larger than normal dark lanterns (${maxNormalHeight.toFixed(2)}%)`
     );
 
-    // WorldMapView wires dark lantern image, separate number overlay, and Boss crown/label for unplayed levels
+    // WorldMapView wires unified MapLanternVisual with separate number overlay and Boss crown/label for unplayed levels
     const worldMapSrc = fs.readFileSync(path.join(ROOT, 'src/components/WorldMapView.tsx'), 'utf8');
-    assert.ok(worldMapSrc.includes('DARK_LANTERN_UNLIT_ASSET_PATH'));
+    assert.ok(worldMapSrc.includes('MapLanternVisual'));
     assert.ok(worldMapSrc.includes('world-map-unlit-lanterns-layer'));
-    assert.ok(worldMapSrc.includes('data-testid={`map-lantern-dark-${spot.level}`}'));
-    assert.ok(worldMapSrc.includes('data-testid={`map-lantern-dark-num-${spot.level}`}'));
-    assert.ok(worldMapSrc.includes('data-testid={`map-lantern-dark-boss-crown-${spot.level}`}'));
-    assert.ok(worldMapSrc.includes('data-testid={`map-lantern-dark-boss-label-${spot.level}`}'));
+    assert.ok(worldMapSrc.includes('map-lantern-dark-${spot.level}'));
+    assert.ok(worldMapSrc.includes('map-lantern-dark-num-${spot.level}'));
+    assert.ok(worldMapSrc.includes('map-lantern-dark-boss-crown-${spot.level}'));
+    assert.ok(worldMapSrc.includes('map-lantern-dark-boss-label-${spot.level}'));
   });
 
   it('Section 13: Level Complete renders a real interactive UI popup (ZERO video playback) and plays celebration audio cleanly', () => {

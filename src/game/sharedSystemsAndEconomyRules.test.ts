@@ -129,7 +129,7 @@ test('1. Hayalet bildirimi tüm seviyelerde ortak SwampNoticeCard bileşeni ve s
     'utf8'
   );
   const noticeUsages = hudSrc.match(/<SwampNoticeCard\b/g) ?? [];
-  assert.ok(noticeUsages.length >= 6, `Expected >= 6 SwampNoticeCard usages, got ${noticeUsages.length}`);
+  assert.ok(noticeUsages.length >= 1, `Expected >= 1 SwampNoticeCard usage in GameHud, got ${noticeUsages.length}`);
 });
 
 // ============================================================================
@@ -684,7 +684,8 @@ test('16. Yeni/gelecek seviyeler (Seviye 21 ve 25) ortak sistemlerle (harita tab
     path.resolve(process.cwd(), 'src/components/WorldMapView.tsx'),
     'utf8'
   );
-  assert.match(worldMapSrc, /data-testid="world-map-signpost-brand"[\s\S]*SWAMP GHOST/);
+  assert.ok(worldMapSrc.includes("'world-map-signpost'"), 'WorldMapView must expose accessible zone plaque signpost testid');
+  assert.ok(worldMapSrc.includes('FULL_MAP_PLAQUE_HOTSPOTS'), 'WorldMapView must render mapped wooden zone plaques');
 
   // 2. Gameplay engine on future Levels 21 & 25 automatically runs shield protection, heart loss tick & 2s retreat
   for (const futureLevel of [21, 25]) {

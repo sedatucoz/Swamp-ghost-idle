@@ -350,11 +350,18 @@ test('Req 9: Level 2-6 item intro ghosts are genuinely tappable & destroyable wi
 
     // Stage pre-intro surge and commit item intro use (mirrors live Level 2-6 modal flow)
     assert.equal(startItemIntroSurge(state, rng), true, `Level ${level}: surge starts`);
-    for (let i = 0; i < 16; i++) stepGame(state, 0.05, rng);
+    for (let i = 0; i < 16; i++) {
+      state.heroAutoAttack.timer = -999;
+      stepGame(state, 0.05, rng);
+    }
 
     const committed = commitItemIntroUse(state, rng);
     assert.equal(committed, true, `Level ${level}: commitItemIntroUse succeeds`);
-    for (let i = 0; i < 16; i++) stepGame(state, 0.05, rng);
+    const postCommitSteps = level === 6 ? 80 : 16;
+    for (let i = 0; i < postCommitSteps; i++) {
+      state.heroAutoAttack.timer = -999;
+      stepGame(state, 0.05, rng);
+    }
 
     const liveBeforeUse = state.ghosts.filter((g) => !g.ambient && !g.caught);
     assert.ok(liveBeforeUse.length >= 2, `Level ${level}: live ghosts stay visible before item use`);
@@ -417,12 +424,16 @@ test('Req 9: Level 2-6 item intro ghosts are genuinely tappable & destroyable wi
     assert.ok(target, `Level ${level}: tapped ghost must exist in state`);
     const sp = state.spawnPoints.find((s) => s.id === target.spawnId)!;
 
-    // Finish multi-hit ghosts (Uzun=2, Korkunç=2, Ateşli=2, Şişman=3) cleanly
+    // Finish multi-hit Clicker RPG ghosts cleanly
     let safety = 0;
-    while (!target.caught && safety < 5) {
+    while (!target.caught && safety < 30) {
       safety += 1;
+      state.hitstopTimer = 0;
       if ((target.fieryDodgeTimer ?? 0) > 0) {
-        for (let k = 0; k < 8; k++) stepGame(state, 0.05, rng);
+        for (let k = 0; k < 8; k++) {
+          state.heroAutoAttack.timer = -999;
+          stepGame(state, 0.05, rng);
+        }
       }
       const currentBounds = getGhostVisualBounds(target, sp);
       const nextTap = handlePointerTap(state, currentBounds.cx, currentBounds.hitCy, rng);

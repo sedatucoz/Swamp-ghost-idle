@@ -249,7 +249,7 @@ test('Item 7: Partial Boss hits NEVER emit "DOKUNUŞ KALDI" floating text', () =
   const hpBefore = boss.boss.hp;
   const tapRes = handlePointerTap(state, sp.x, sp.y - 60);
   assert.equal(tapRes.bossHit, true);
-  assert.equal(boss.boss.hp, hpBefore - 1);
+  assert.equal(boss.boss.hp, hpBefore - 2);
 
   const activeTexts = state.floatingTexts.filter((ft) => ft.active).map((ft) => ft.text);
   for (const txt of activeTexts) {

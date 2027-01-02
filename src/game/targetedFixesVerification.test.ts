@@ -173,7 +173,7 @@ test('Fixes 5, 6, 7, 8: Decorative ghosts follow exact rosters Easy (10), Normal
 
   const compSrc = readSrc('src/components/TitleDecorativeGhosts.tsx');
   assert.ok(compSrc.includes('animationsActive'));
-  assert.ok(compSrc.includes("animationPlayState: animationsActive && isVisible ? 'running' : 'paused'"));
+  assert.ok(compSrc.includes("effectiveAnimationsActive && isVisible ? 'running' : 'paused'"));
   assert.ok(compSrc.includes('object-contain'));
   assert.ok(compSrc.includes('data-testid="title-master-atmosphere"'));
   assert.ok(compSrc.includes('resolveDecorativeGhostPlacement'));

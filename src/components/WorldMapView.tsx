@@ -324,6 +324,7 @@ export function WorldMapView({
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const contentRef = useRef<HTMLDivElement | null>(null);
   const noticeTimeoutRef = useRef<number | null>(null);
+  const map2TransitionTimerRef = useRef<number | null>(null);
   const hasInitializedScrollRef = useRef(false);
 
   // Pointer drag-scroll & tap-vs-drag guard state (prevents accidental clicks while scrolling)
@@ -451,6 +452,11 @@ export function WorldMapView({
     return () => {
       if (noticeTimeoutRef.current !== null) {
         window.clearTimeout(noticeTimeoutRef.current);
+        noticeTimeoutRef.current = null;
+      }
+      if (map2TransitionTimerRef.current !== null) {
+        window.clearTimeout(map2TransitionTimerRef.current);
+        map2TransitionTimerRef.current = null;
       }
     };
   }, []);
@@ -563,7 +569,11 @@ export function WorldMapView({
 
   const handleStartMap2Transition = () => {
     setCeremonyStage('transitioning');
-    window.setTimeout(() => {
+    if (map2TransitionTimerRef.current !== null) {
+      window.clearTimeout(map2TransitionTimerRef.current);
+    }
+    map2TransitionTimerRef.current = window.setTimeout(() => {
+      map2TransitionTimerRef.current = null;
       setActiveZoneId('map2_village');
       scrollToLevel(11, 'smooth');
       setCeremonyStage('arrived');
@@ -604,35 +614,35 @@ export function WorldMapView({
         {/* FIXED TOP NAVIGATION BAR — Always Stays Pinned While Map Scrolls */}
         <header
           data-testid="world-map-top-bar"
-          className="z-20 flex h-[54px] shrink-0 items-center justify-between border-b border-[#1A2D38] bg-[#081016] px-2.5"
+          className="z-20 flex h-[54px] shrink-0 items-center justify-between gap-1 sm:gap-1.5 border-b border-[#1A2D38] bg-[#081016] px-1.5 min-[390px]:px-2 sm:px-2.5"
         >
           <button
             type="button"
             data-testid="map-back-btn"
             onClick={onBackToTitle}
             aria-label="Ana Menü"
-            className="inline-flex h-[38px] shrink-0 items-center gap-1.5 rounded-[11px] border border-[#314452] bg-[#101B24] px-2.5 text-[11.5px] sm:text-[12.5px] font-bold text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.08)] hover:bg-[#172633] active:scale-95 transition cursor-pointer whitespace-nowrap"
+            className="inline-flex h-[34px] min-[390px]:h-[36px] sm:h-[38px] shrink-0 items-center gap-1 sm:gap-1.5 rounded-[10px] sm:rounded-[11px] border border-[#314452] bg-[#101B24] px-2 sm:px-2.5 text-[10.5px] min-[390px]:text-[11.5px] sm:text-[12.5px] font-bold text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.08)] hover:bg-[#172633] active:scale-95 transition cursor-pointer whitespace-nowrap"
           >
             <ArrowLeft className="h-3.5 w-3.5 sm:h-4 sm:w-4 shrink-0 text-white" aria-hidden="true" />
             <span>Ana Menü</span>
           </button>
 
-          <div className="flex h-full items-center gap-1.5 shrink-0">
+          <div className="flex h-full min-w-0 items-center gap-1 sm:gap-1.5 shrink-0">
             {isAdminPreview && (
-              <span className="inline-flex items-center gap-0.5 rounded-lg border border-amber-400/50 bg-amber-500/20 px-1 py-0.5 text-[9px] font-extrabold tracking-wide text-amber-200">
+              <span className="inline-flex items-center gap-0.5 rounded-lg border border-amber-400/50 bg-amber-500/20 px-1 py-0.5 text-[8.5px] sm:text-[9px] font-extrabold tracking-wide text-amber-200">
                 <ShieldAlert className="h-2.5 w-2.5" aria-hidden="true" />
                 ADM
               </span>
             )}
             <span
               data-testid="map-difficulty-badge"
-              className="inline-flex h-[32px] items-center rounded-[9px] border border-[#314452] bg-[#0F1A22] px-2 text-[10.5px] sm:text-[11px] font-extrabold uppercase tracking-wide text-white/95 whitespace-nowrap"
+              className="inline-flex h-[30px] sm:h-[32px] items-center rounded-[8px] sm:rounded-[9px] border border-[#314452] bg-[#0F1A22] px-1.5 sm:px-2 text-[9.5px] min-[390px]:text-[10.5px] sm:text-[11px] font-extrabold uppercase tracking-tight sm:tracking-wide text-white/95 whitespace-nowrap"
             >
               {diffProfile.label.toLocaleUpperCase('tr-TR')}
             </span>
             <span
               data-testid="map-stars-counter"
-              className="inline-flex h-[32px] items-center gap-1 rounded-[9px] border border-[#314452] bg-[#0F1A22] px-2 text-[10.5px] sm:text-[11.5px] font-extrabold tabular-nums text-white whitespace-nowrap"
+              className="inline-flex h-[30px] sm:h-[32px] items-center gap-0.5 sm:gap-1 rounded-[8px] sm:rounded-[9px] border border-[#314452] bg-[#0F1A22] px-1.5 sm:px-2 text-[9.5px] min-[390px]:text-[10.5px] sm:text-[11.5px] font-extrabold tabular-nums text-white whitespace-nowrap"
             >
               <Star
                 className="h-3 w-3 sm:h-3.5 sm:w-3.5 shrink-0 fill-[#FACC15] text-[#FACC15]"
@@ -647,9 +657,9 @@ export function WorldMapView({
                 onClick={onOpenProgression}
                 title="Görevler, Başarımlar ve Sandıklar"
                 aria-label="Görevler ve Bildirimleri Aç"
-                className="relative flex h-[38px] w-[38px] shrink-0 items-center justify-center rounded-[10px] border-[1.5px] border-[#2CC7EE] bg-[#0D212D] text-white shadow-[0_0_10px_rgba(44,199,238,0.28)] hover:brightness-115 active:scale-95 transition cursor-pointer"
+                className="relative flex h-[34px] w-[34px] min-[390px]:h-[36px] min-[390px]:w-[36px] sm:h-[38px] sm:w-[38px] shrink-0 items-center justify-center rounded-[10px] border-[1.5px] border-[#2CC7EE] bg-[#0D212D] text-white shadow-[0_0_10px_rgba(44,199,238,0.28)] hover:brightness-115 active:scale-95 transition cursor-pointer"
               >
-                <BookOpen className="h-4 w-4 text-[#F0F9FF]" aria-hidden="true" />
+                <BookOpen className="h-3.5 w-3.5 sm:h-4 sm:w-4 text-[#F0F9FF]" aria-hidden="true" />
                 {progressionBadgeCount > 0 && (
                   <span
                     data-testid="map-progression-badge"
@@ -667,9 +677,9 @@ export function WorldMapView({
                 onClick={onOpenShop}
                 title="Mağaza"
                 aria-label="Mağazayı Aç"
-                className="relative flex h-[38px] w-[38px] shrink-0 items-center justify-center rounded-[10px] border-[1.5px] border-[#D9A74A] bg-gradient-to-b from-[#3E1C63] to-[#230E3B] text-[#FDE68A] shadow-[0_0_10px_rgba(217,167,74,0.28)] hover:brightness-115 active:scale-95 transition cursor-pointer"
+                className="relative flex h-[34px] w-[34px] min-[390px]:h-[36px] min-[390px]:w-[36px] sm:h-[38px] sm:w-[38px] shrink-0 items-center justify-center rounded-[10px] border-[1.5px] border-[#D9A74A] bg-gradient-to-b from-[#3E1C63] to-[#230E3B] text-[#FDE68A] shadow-[0_0_10px_rgba(217,167,74,0.28)] hover:brightness-115 active:scale-95 transition cursor-pointer"
               >
-                <ShoppingBag className="h-4 w-4 text-[#FDE68A]" aria-hidden="true" />
+                <ShoppingBag className="h-3.5 w-3.5 sm:h-4 sm:w-4 text-[#FDE68A]" aria-hidden="true" />
                 {shopBadgeCount > 0 && (
                   <span
                     data-testid="map-shop-badge"
@@ -687,9 +697,9 @@ export function WorldMapView({
                 onClick={onOpenSettings}
                 title="Ayarlar"
                 aria-label="Ayarları Aç"
-                className="flex h-[38px] w-[38px] shrink-0 items-center justify-center rounded-[10px] border border-[#314452] bg-[#101B24] text-white/95 hover:bg-[#172633] active:scale-95 transition cursor-pointer"
+                className="flex h-[34px] w-[34px] min-[390px]:h-[36px] min-[390px]:w-[36px] sm:h-[38px] sm:w-[38px] shrink-0 items-center justify-center rounded-[10px] border border-[#314452] bg-[#101B24] text-white/95 hover:bg-[#172633] active:scale-95 transition cursor-pointer"
               >
-                <Settings className="h-4 w-4 text-white/95" aria-hidden="true" />
+                <Settings className="h-3.5 w-3.5 sm:h-4 sm:w-4 text-white/95" aria-hidden="true" />
               </button>
             )}
           </div>

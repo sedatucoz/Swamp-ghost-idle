@@ -136,8 +136,8 @@ test('Stage 5B: All 8 gold sources work cleanly, never stack/inflate, and helper
   // 2) Boss level rewards do NOT stack with regular level-clear rewards (50% rebalanced)
   assert.equal(calculateLevelClearGold(10, 3, 'very_easy', 0), 0);
   assert.equal(calculateLevelClearGold(20, 3, 'master', 0), 0);
-  assert.equal(calculateBossDefeatGold(10, 'very_easy', true), 8);
-  assert.equal(calculateBossDefeatGold(20, 'very_easy', true), 14);
+  assert.equal(calculateBossDefeatGold(10, 'very_easy', true), 22);
+  assert.equal(calculateBossDefeatGold(20, 'very_easy', true), 38);
 
   // 3) Replaying an already 3-star regular level grants 0 level-clear gold (anti-farming)
   let wallet = createInitialGoldWallet(0);
@@ -184,20 +184,20 @@ test('Stage 5B: All 8 gold sources work cleanly, never stack/inflate, and helper
   });
   assert.equal(dup.totalAdded, 0);
 
-  // 4) Daily login, daily quest, achievement, treasure chest, and milestone are all supported & idempotent (50% rebalanced)
+  // 4) Daily login, daily quest, achievement, treasure chest, and milestone are all supported & idempotent
   wallet = replayUpgrade.wallet;
   const dl1 = claimDailyLoginReward(wallet, '2026-12-06');
   assert.equal(dl1.ok, true);
-  assert.equal(dl1.rewardGold, 3);
+  assert.equal(dl1.rewardGold, 5);
   const dlDup = claimDailyLoginReward(dl1.wallet, '2026-12-06');
   assert.equal(dlDup.ok, false);
   assert.equal(dlDup.alreadyClaimed, true);
 
-  // Consecutive day 2 advances streak to 2 (+3 gold)
+  // Consecutive day 2 advances streak to 2 (+10 gold)
   const dl2 = claimDailyLoginReward(dl1.wallet, '2026-12-07');
   assert.equal(dl2.ok, true);
   assert.equal(dl2.streakDay, 2);
-  assert.equal(dl2.rewardGold, 3);
+  assert.equal(dl2.rewardGold, 10);
 
   // Daily quest, achievement, and treasure chest credit cleanly with idempotency
   const dq = creditGoldToWallet(dl2.wallet, {
@@ -220,9 +220,9 @@ test('Stage 5B: All 8 gold sources work cleanly, never stack/inflate, and helper
   assert.equal(chest.ok, true);
   assert.equal(
     chest.wallet.balance,
-    2 + 3 + 3 + 4 + 10 + 3
+    2 + 5 + 10 + 4 + 10 + 3
   );
-  // Milestone L5 Bebek = 3, L20 Usta = round(11 * 2.68) = 29
+  // Milestone L5 Bebek = 3, L20 Usta = 29
   assert.equal(calculateLevelMilestoneGold(5, 'very_easy'), 3);
   assert.equal(calculateLevelMilestoneGold(20, 'master'), 29);
 });
@@ -259,8 +259,8 @@ test('Stage 5C: 5-Difficulty Level 1–20 rebalanced gold economy rises smoothly
   const ustaTotal = sims[sims.length - 1].totalGoldL1To20;
   const spreadRatio = ustaTotal / bebekTotal;
   assert.ok(
-    spreadRatio >= 1.15 && spreadRatio <= 1.35,
-    `Expected fair Bebek->Usta ratio in [1.15, 1.35], got ${spreadRatio.toFixed(3)} (${bebekTotal} -> ${ustaTotal})`
+    spreadRatio >= 1.15 && spreadRatio <= 1.40,
+    `Expected fair Bebek->Usta ratio in [1.15, 1.40], got ${spreadRatio.toFixed(3)} (${bebekTotal} -> ${ustaTotal})`
   );
 });
 

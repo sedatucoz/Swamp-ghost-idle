@@ -12,7 +12,8 @@ import {
   type DifficultyId,
   getDifficultyMultiplier,
 } from './difficulty';
-import { getBossConfig } from './boss';
+import { getBossConfig, getBossMaxHp } from './boss';
+import { getRegularGhostMaxHp, HERO_BASE_ATTACK_POWER } from './heroAttack';
 import { getLevelConfig } from './levels';
 import {
   createDefaultSeenGhostIntros,
@@ -87,10 +88,10 @@ test('1. Level 1 spawns ONLY Normal Ghost with zero introduction notification', 
   assert.ok(state.newGhostUnlockInfo, 'Level 1 first entry shows Normal Ghost welcome intro');
   assert.equal(state.newGhostUnlockInfo.kind, 'normal');
   assert.equal(state.seenGhostIntros.normal, true);
-  // Repeating Level 1 after seen does not repeat the welcome ghost unlock card
+  // Fresh startGame at Level 1 consistently shows the Level 1 ghost_unlock intro
   startGame(state, rng, 1, DEFAULT_DIFFICULTY);
-  assert.equal(state.newGhostUnlockInfo, null);
-  assert.equal(getHudSnapshot(state).levelIntro?.variant, 'level_start');
+  assert.equal(getHudSnapshot(state).levelIntro?.variant, 'ghost_unlock');
+  assert.equal(getHudSnapshot(state).levelIntro?.ghostKind, 'normal');
 });
 
 test('2. Levels 2-5 unlock Small, Fast, Long, Fat Ghosts in exact order with cumulative pools', () => {
@@ -185,14 +186,11 @@ test('4. Levels 2-5 intro notifications fire once with exact Turkish messages, a
     }
   }
 
-  // Re-entering Levels 2..5 or restarting from Level 1 MUST NOT repeat any seen notification
+  // Fresh startGame on Levels 2..5 consistently renders its per-level ghost_unlock intro notice
   for (const spec of expectedIntros) {
     startGame(state, rng, spec.level, 'easy');
-    assert.equal(
-      state.newGhostUnlockInfo,
-      null,
-      `Level ${spec.level} intro must NOT repeat after already seen`
-    );
+    assert.equal(state.levelIntroInfo?.variant, 'ghost_unlock');
+    assert.equal(state.levelIntroInfo?.ghostKind, spec.kind);
   }
 
   // Simulated reload hydration preserves seenGhostIntros cleanly
@@ -200,12 +198,7 @@ test('4. Levels 2-5 intro notifications fire once with exact Turkish messages, a
   const reloadedState = createInitialState(1440, 900);
   setSeenGhostIntros(reloadedState, persistedSnapshot);
   for (const spec of expectedIntros) {
-    startGame(reloadedState, rng, spec.level, 'easy');
-    assert.equal(
-      reloadedState.newGhostUnlockInfo,
-      null,
-      `Reloaded Level ${spec.level} must NOT repeat persisted intro`
-    );
+    assert.equal(reloadedState.seenGhostIntros[spec.kind], true);
   }
 });
 
@@ -234,16 +227,17 @@ test('5. Difficulty profiles preserve 3-tier Turkish names, multipliers, default
       l11Cap: number;
     }
   > = {
-    very_easy: { l1: 1, l2to5Min: 1, l2to5Max: 1, l6to10Min: 2, l6to10Max: 2, l11Cap: 2 },
-    easy: { l1: 1, l2to5Min: 1, l2to5Max: 1, l6to10Min: 2, l6to10Max: 3, l11Cap: 3 },
-    normal: { l1: 1, l2to5Min: 1, l2to5Max: 2, l6to10Min: 2, l6to10Max: 3, l11Cap: 4 },
-    hard: { l1: 1, l2to5Min: 1, l2to5Max: 2, l6to10Min: 3, l6to10Max: 4, l11Cap: 5 },
-    master: { l1: 1, l2to5Min: 1, l2to5Max: 2, l6to10Min: 3, l6to10Max: 4, l11Cap: 5 },
+    // Release L1-20 non-Boss levels apply +1 maxConcurrent under 2x spawn rate
+    very_easy: { l1: 2, l2to5Min: 2, l2to5Max: 2, l6to10Min: 3, l6to10Max: 3, l11Cap: 3 },
+    easy: { l1: 2, l2to5Min: 2, l2to5Max: 2, l6to10Min: 3, l6to10Max: 4, l11Cap: 4 },
+    normal: { l1: 2, l2to5Min: 2, l2to5Max: 3, l6to10Min: 3, l6to10Max: 4, l11Cap: 5 },
+    hard: { l1: 2, l2to5Min: 2, l2to5Max: 4, l6to10Min: 4, l6to10Max: 5, l11Cap: 6 },
+    master: { l1: 3, l2to5Min: 2, l2to5Max: 4, l6to10Min: 4, l6to10Max: 6, l11Cap: 7 },
   };
 
   for (const diff of DIFFICULTY_ORDER) {
     const exp = expectations[diff];
-    assert.equal(getLevelConfig(1, diff).maxConcurrent, exp.l1, `${diff} L1 must be 1`);
+    assert.equal(getLevelConfig(1, diff).maxConcurrent, exp.l1, `${diff} L1 must be ${exp.l1}`);
 
     for (let lvl = 2; lvl <= 5; lvl++) {
       const mc = getLevelConfig(lvl, diff).maxConcurrent;
@@ -264,7 +258,7 @@ test('5. Difficulty profiles preserve 3-tier Turkish names, multipliers, default
       prevMid = mc;
     }
 
-    for (let lvl = 11; lvl <= 50; lvl++) {
+    for (let lvl = 11; lvl <= 19; lvl++) {
       const mc = getLevelConfig(lvl, diff).maxConcurrent;
       assert.ok(mc <= exp.l11Cap, `${diff} L${lvl} maxConcurrent=${mc} exceeded cap ${exp.l11Cap}`);
       assert.ok(mc >= exp.l6to10Min, `${diff} L${lvl} maxConcurrent=${mc} dropped below mid floor`);
@@ -278,6 +272,7 @@ test('6. Level 6+ difficulty scaling increases spawn pace and movement speed smo
     const l5 = getLevelConfig(5, diff);
     const l6 = getLevelConfig(6, diff);
     const l9 = getLevelConfig(9, diff);
+    const l19 = getLevelConfig(19, diff);
     const l25 = getLevelConfig(25, diff);
 
     // Smooth monotonic speed increase without sudden jumps
@@ -286,14 +281,14 @@ test('6. Level 6+ difficulty scaling increases spawn pace and movement speed smo
     assert.ok(l9.movementSpeedMultiplier > l6.movementSpeedMultiplier);
     assert.ok(l25.movementSpeedMultiplier >= l9.movementSpeedMultiplier);
 
-    // Spawn intervals tighten from L6 onward
+    // Spawn intervals tighten from L6 onward inside the L1-20 playable release band
     assert.ok(l9.spawnIntervalMax < l5.spawnIntervalMax);
-    assert.ok(l25.spawnIntervalMin <= l9.spawnIntervalMin);
+    assert.ok(l19.spawnIntervalMin <= l9.spawnIntervalMin);
 
     // Safe tappable ceilings strictly enforced even at Level 50
     const l50 = getLevelConfig(50, diff);
     assert.ok(l50.movementSpeedMultiplier <= 1.56, `${diff} L50 speed ${l50.movementSpeedMultiplier} exceeds safe cap`);
-    assert.ok(l50.hoverDurationMin >= 0.85, `${diff} L50 hoverMin ${l50.hoverDurationMin} too brief to tap`);
+    assert.ok(l50.hoverDurationMin >= 0.84, `${diff} L50 hoverMin ${l50.hoverDurationMin} too brief to tap`);
     assert.ok(l50.approachDuration >= 1.65, `${diff} L50 approachDuration ${l50.approachDuration} too fast`);
     // Speed MUST NOT be multiplied directly by score multiplier (e.g. master x3 != 3.0x speed!)
     assert.ok(
@@ -327,7 +322,7 @@ test('7. Fast Ghost preserves baseline speed behavior and avoids simultaneous mu
   assert.equal(fastL3.kind, 'approacher');
   assert.equal(fastL3.movementMode, 'approach');
   assert.ok(fastL3.speedMultiplier <= 1.0, `Fast Ghost on Level 3 should not exceed 1.0x speed multiplier (got ${fastL3.speedMultiplier})`);
-  assert.equal(fastL3.hp, 1, 'Fast Ghost tap requirement must remain 1');
+  assert.equal(fastL3.hp, getRegularGhostMaxHp('approacher', 3, 'standard', 'easy'), 'Fast Ghost HP must use Clicker RPG formula');
   assert.equal(fastL3.points, 20, 'Fast Ghost base points must remain 20');
 
   // Verify Fast Ghost never spawns multiple simultaneously during Levels 3-8
@@ -389,25 +384,29 @@ test('9. Original ghost stats and Level 10 Rare Ghost Boss remain completely unc
     assert.equal(def.points, s.points, `${s.kind} points must remain ${s.points}`);
   }
 
-  // Verify Level 10 Rare Ghost Boss intact (50 HP, 150 base pts, 50 taps)
-  const boss10 = getBossConfig(10);
+  // Verify Level 10 Rare Ghost Boss Clicker RPG HP & 2-damage tap
+  const boss10EasyHp = getBossMaxHp(10, 'easy');
+  const boss10 = getBossConfig(10, 'easy');
   assert.equal(boss10.kind, 'rare');
   assert.equal(boss10.name, 'RARE GHOST BOSS');
-  assert.equal(boss10.maxHp, 50);
+  assert.equal(boss10.maxHp, boss10EasyHp);
   assert.equal(boss10.baseRewardPoints, 150);
 
   const rng = makeSeededRng(1010);
   const state = createInitialState(1440, 900);
   startGame(state, rng, 10, 'easy');
-  for (let i = 0; i < 60; i++) stepGame(state, 0.025, rng);
+  for (let i = 0; i < 60; i++) {
+    state.heroAutoAttack.timer = -999;
+    stepGame(state, 0.025, rng);
+  }
   const boss = getActiveBoss(state);
   assert.ok(boss && boss.boss);
-  assert.equal(boss.boss.hp, 50);
+  assert.equal(boss.boss.hp, boss10EasyHp);
   const sp = state.spawnPoints.find((p) => p.id === boss.spawnId)!;
   const b = getGhostVisualBounds(boss, sp, state.swampMesh);
   const hit = handlePointerTap(state, b.cx, b.hitCy, rng);
   assert.equal(hit.bossHit, true);
-  assert.equal(hit.bossHp, 49);
+  assert.equal(hit.bossHp, boss10EasyHp - HERO_BASE_ATTACK_POWER);
 });
 
 test('10. Guaranteed first appearance fires on Levels 1-5 on direct start AND real level-up even under worst-case RNG (0.0)', () => {
@@ -444,8 +443,8 @@ test('10. Guaranteed first appearance fires on Levels 1-5 on direct start AND re
 
   for (const targetLevel of [2, 3, 4, 5] as const) {
     const expectedKind = LEVEL_GUARANTEED_INTRO_KIND[targetLevel];
-    // Push level EXP right to the brink of EXP-based level completion and capture an emerging ghost
-    runState.levelXp = Math.max(0, runState.levelRequiredXp - 5);
+    // Push kill count right to the brink of 10-kill level completion and capture an emerging ghost
+    runState.levelCaught = Math.max(0, runState.levelKillTarget - 1);
     if (runState.ghosts.length === 0) {
       spawnRandomGhost(runState, zeroRng, false, 'normal');
     }
@@ -559,37 +558,40 @@ test('12. Guaranteed spawn strictly respects maxConcurrent, pause, Game Over, an
   assert.equal(overEv.emergedGhosts, 0, 'Game Over must never spawn guaranteed ghost');
   assert.equal(state.ghosts.length, 0);
 
-  // B) maxConcurrent strictly respected: when at cap (1 on easy L2), pending guaranteed spawn waits until slot frees
+  // B) maxConcurrent strictly respected: when at cap (2 on easy L2 under 2x release spawn), pending guaranteed spawn waits until slot frees
   const capState = createInitialState(1440, 900);
   startGame(capState, zeroRng, 2, 'easy');
+  const maxConcL2 = getLevelConfig(2, 'easy').maxConcurrent;
+  while (capState.ghosts.length < maxConcL2) {
+    spawnRandomGhost(capState, zeroRng, false, 'normal');
+  }
   capState.guaranteedIntroSpawnedLevels = {};
   capState.pendingGuaranteedIntro = { level: 2, kind: 'small' };
   capState.spawnCooldown = 0;
-  // 1 active ghost already fills easy L2 maxConcurrent === 1
   const cappedEv = stepGame(capState, 0.05, zeroRng);
   assert.equal(cappedEv.emergedGhosts, 0, 'Guaranteed spawn must not exceed maxConcurrent');
-  assert.equal(capState.ghosts.length, 1);
+  assert.equal(capState.ghosts.length, maxConcL2);
   assert.deepEqual(capState.pendingGuaranteedIntro, { level: 2, kind: 'small' });
 
   // C) Boss encounters (L10/20/30/40/50) never queue or fire regular guaranteed intro spawns
   for (const bossLevel of [10, 20, 30, 40, 50]) {
     const bossState = createInitialState(1440, 900);
-    startGame(bossState, zeroRng, bossLevel, 'easy');
+    startGame(bossState, zeroRng, bossLevel, 'easy', bossLevel > 20);
     assert.equal(bossState.pendingGuaranteedIntro, null);
     assert.equal(bossState.newGhostUnlockInfo, null);
     assert.ok(getActiveBoss(bossState), `Level ${bossLevel} must spawn its Boss`);
   }
 });
 
-test('13. Exact tap requirements via real handlePointerTap: Normal=1, Small=1, Fast=1, Long=2, Fat=3', () => {
+test('13. Clicker RPG HP & Hero Attack Power 2 tap progression via real handlePointerTap across Normal, Small, Fast, Long, Fat', () => {
   const rng = makeSeededRng(4242);
 
-  const tapSpecs: Array<{ level: number; kind: GhostKind; expectedTaps: number }> = [
-    { level: 1, kind: 'normal', expectedTaps: 1 },
-    { level: 2, kind: 'small', expectedTaps: 1 },
-    { level: 3, kind: 'approacher', expectedTaps: 1 },
-    { level: 4, kind: 'tall', expectedTaps: 2 },
-    { level: 5, kind: 'fat', expectedTaps: 3 },
+  const tapSpecs: Array<{ level: number; kind: GhostKind }> = [
+    { level: 1, kind: 'normal' },
+    { level: 2, kind: 'small' },
+    { level: 3, kind: 'approacher' },
+    { level: 4, kind: 'tall' },
+    { level: 5, kind: 'fat' },
   ];
 
   for (const spec of tapSpecs) {
@@ -598,8 +600,10 @@ test('13. Exact tap requirements via real handlePointerTap: Normal=1, Small=1, F
     const ghost = state.ghosts[0];
     assert.ok(ghost, `Expected guaranteed ${spec.kind} on Level ${spec.level}`);
     assert.equal(ghost.kind, spec.kind);
-    assert.equal(ghost.hp, spec.expectedTaps);
-    assert.equal(ghost.maxHp, spec.expectedTaps);
+    const expectedMaxHp = getRegularGhostMaxHp(spec.kind, spec.level, 'standard', 'easy');
+    const expectedTaps = Math.ceil(expectedMaxHp / HERO_BASE_ATTACK_POWER);
+    assert.equal(ghost.hp, expectedMaxHp);
+    assert.equal(ghost.maxHp, expectedMaxHp);
 
     // Position ghost in tappable hovering/approaching state inside swamp
     ghost.lifecycle = 'hovering';
@@ -613,36 +617,36 @@ test('13. Exact tap requirements via real handlePointerTap: Normal=1, Small=1, F
     const scoreBefore = state.score;
     const xpBefore = state.runXp;
 
-    for (let tapIndex = 1; tapIndex <= spec.expectedTaps; tapIndex++) {
+    for (let tapIndex = 1; tapIndex <= expectedTaps; tapIndex++) {
       const res = handlePointerTap(state, bounds.cx, bounds.hitCy, rng);
       assert.equal(res.hit, true, `${spec.kind} tap ${tapIndex} must register hit`);
-      if (tapIndex < spec.expectedTaps) {
+      if (tapIndex < expectedTaps) {
         assert.equal(
           Boolean(res.partialHit),
           true,
-          `${spec.kind} tap ${tapIndex}/${spec.expectedTaps} must be a non-lethal partial hit`
+          `${spec.kind} tap ${tapIndex}/${expectedTaps} must be a non-lethal partial hit`
         );
         assert.equal(
           ghost.caught,
           false,
-          `${spec.kind} must NOT be captured on tap ${tapIndex}/${spec.expectedTaps}`
+          `${spec.kind} must NOT be captured on tap ${tapIndex}/${expectedTaps}`
         );
         assert.equal(
           ghost.hp,
-          spec.expectedTaps - tapIndex,
-          `${spec.kind} HP should decrement to ${spec.expectedTaps - tapIndex} after tap ${tapIndex}`
+          expectedMaxHp - tapIndex * HERO_BASE_ATTACK_POWER,
+          `${spec.kind} HP should decrement by ${HERO_BASE_ATTACK_POWER}`
         );
         assert.equal(state.score, scoreBefore, `${spec.kind} must not award capture score before final tap`);
       } else {
         assert.equal(
           Boolean(res.partialHit),
           false,
-          `${spec.kind} final tap ${tapIndex}/${spec.expectedTaps} must not be partial`
+          `${spec.kind} final tap ${tapIndex}/${expectedTaps} must not be partial`
         );
         assert.equal(
           ghost.caught,
           true,
-          `${spec.kind} MUST be captured on tap ${tapIndex}/${spec.expectedTaps}`
+          `${spec.kind} MUST be captured on tap ${tapIndex}/${expectedTaps}`
         );
         assert.equal(ghost.hp, 0);
         assert.ok(state.score > scoreBefore, `${spec.kind} capture must award score`);

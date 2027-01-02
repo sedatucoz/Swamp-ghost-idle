@@ -183,11 +183,11 @@ describe('Ghost & Boss introduction system inside StartConfirmModal', () => {
     }
 
     const expectedBossSpecs = [
-      { level: 10, kind: 'rare', hp: 50, points: 150, file: 'rare.png' },
-      { level: 20, kind: 'giant', hp: 100, points: 300, file: 'giant.png' },
-      { level: 30, kind: 'angry_boss', hp: 150, points: 450, file: 'angry_boss.png' },
-      { level: 40, kind: 'poison_balloon', hp: 200, points: 600, file: 'poison_balloon.png' },
-      { level: 50, kind: 'swamp_monster', hp: 250, points: 750, file: 'swamp_monster.png' },
+      { level: 10, kind: 'rare', hp: 966, points: 150, file: 'rare.png' },
+      { level: 20, kind: 'giant', hp: 2538, points: 300, file: 'giant.png' },
+      { level: 30, kind: 'angry_boss', hp: 4802, points: 450, file: 'angry_boss.png' },
+      { level: 40, kind: 'poison_balloon', hp: 7906, points: 600, file: 'poison_balloon.png' },
+      { level: 50, kind: 'swamp_monster', hp: 11932, points: 750, file: 'swamp_monster.png' },
     ];
 
     expectedBossSpecs.forEach((spec, idx) => {

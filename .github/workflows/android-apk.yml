@@ -6,13 +6,19 @@ on:
       - main
       - master
   workflow_dispatch:
+    inputs:
+      build_release_aab:
+        description: 'Also build signed Google Play Release AAB (requires SWAMP_KEYSTORE_* secrets)'
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: read
 
 jobs:
   build-android-apk:
-    name: Build Swamp Ghost Debug APK
+    name: Build Swamp Ghost Android Package
     runs-on: ubuntu-latest
 
     steps:
@@ -76,39 +82,13 @@ jobs:
       - name: 7. Install dependencies with Bun lockfile
         run: bun install --frozen-lockfile
 
-      - name: 8. Run TypeScript checks
-        run: bun run lint
-
-      - name: 9. Run comprehensive Swamp Ghost test suite
+      - name: 8. Run TypeScript and ESLint checks
         run: |
-          bun run tsx --test \
-            src/game/abilities.test.ts \
-            src/game/adminPanelAndSecurity.test.ts \
-            src/game/continuousEmergence.test.ts \
-            src/game/cosmetics.test.ts \
-            src/game/difficultyExpTargets.test.ts \
-            src/game/difficultyIntroCinematic.test.ts \
-            src/game/economyChestsResetAndCollection.test.ts \
-            src/game/goldEconomy.test.ts \
-            src/game/helperCompanion.test.ts \
-            src/game/introCinematic.test.ts \
-            src/game/level11To19SizingAndDepth.test.ts \
-            src/game/level11To20Expansion.test.ts \
-            src/game/level20DevBoss.test.ts \
-            src/game/levelCompleteAndStars.test.ts \
-            src/game/levelNotificationsAndMirror.test.ts \
-            src/game/mapBossAndThreeHeart.test.ts \
-            src/game/persistentSurfaceState.test.ts \
-            src/game/playerSystems.test.ts \
-            src/game/progressionSystem.test.ts \
-            src/game/referenceSprites.test.ts \
-            src/game/releaseLevel20AndDoubleSpawn.test.ts \
-            src/game/spawnExpRetreatDifficulty.test.ts \
-            src/game/spawnZones.test.ts \
-            src/game/stage3SpawnAndBossBalance.test.ts \
-            src/game/systemAuditAndVideo.test.ts \
-            src/game/threeLivesAndScenery.test.ts \
-            src/server/googlePlayBilling.test.ts
+          bun run lint
+          bun run lint:eslint
+
+      - name: 9. Run complete Swamp Ghost test suite
+        run: bun run test
 
       - name: 10. Validate Android WebView MP4 video compatibility
         run: bun run verify:videos
@@ -162,5 +142,36 @@ jobs:
         with:
           name: swamp-ghost-v${{ steps.apk_meta.outputs.version_name }}-b${{ steps.apk_meta.outputs.version_code }}-debug-apk
           path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: 17. Build Signed Release AAB (optional manual dispatch)
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.build_release_aab == true }}
+        env:
+          SWAMP_KEYSTORE_BASE64: ${{ secrets.SWAMP_KEYSTORE_BASE64 }}
+          SWAMP_KEYSTORE_PASSWORD: ${{ secrets.SWAMP_KEYSTORE_PASSWORD }}
+          SWAMP_KEY_ALIAS: ${{ secrets.SWAMP_KEY_ALIAS }}
+          SWAMP_KEY_PASSWORD: ${{ secrets.SWAMP_KEY_PASSWORD }}
+        run: |
+          if [ -z "$SWAMP_KEYSTORE_BASE64" ] || [ -z "$SWAMP_KEYSTORE_PASSWORD" ] || [ -z "$SWAMP_KEY_ALIAS" ] || [ -z "$SWAMP_KEY_PASSWORD" ]; then
+            echo "ERROR: Missing required signing secrets (SWAMP_KEYSTORE_BASE64, SWAMP_KEYSTORE_PASSWORD, SWAMP_KEY_ALIAS, SWAMP_KEY_PASSWORD)." >&2
+            exit 1
+          fi
+          KEYSTORE_FILE="$RUNNER_TEMP/swamp-release.jks"
+          printf '%s' "$SWAMP_KEYSTORE_BASE64" | base64 -d > "$KEYSTORE_FILE"
+          export SWAMP_KEYSTORE_PATH="$KEYSTORE_FILE"
+          (cd android && ./gradlew bundleRelease --no-daemon)
+          rm -f "$KEYSTORE_FILE"
+          AAB="android/app/build/outputs/bundle/release/app-release.aab"
+          test -s "$AAB"
+          ls -lh "$AAB"
+          sha256sum "$AAB"
+
+      - name: 18. Upload Release AAB Artifact
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.build_release_aab == true }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: swamp-ghost-v${{ steps.apk_meta.outputs.version_name }}-b${{ steps.apk_meta.outputs.version_code }}-release-aab
+          path: android/app/build/outputs/bundle/release/app-release.aab
           if-no-files-found: error
           retention-days: 14

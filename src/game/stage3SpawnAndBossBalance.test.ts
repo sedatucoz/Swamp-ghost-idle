@@ -41,7 +41,7 @@ function makeRng(seed = 12345): () => number {
 
 function countActiveMultiTapGhosts(state: ReturnType<typeof createInitialState>): number {
   return state.ghosts.filter(
-    (g) => !g.isBoss && g.lifecycle !== 'dying' && g.maxHp >= 2 && g.maxHp <= 4
+    (g) => !g.isBoss && g.lifecycle !== 'dying' && isMultiTapGhostKind(g.kind, g.encounterCategory)
   ).length;
 }
 
@@ -273,7 +273,7 @@ test('B, D, E. First Group (L1–9) & Second Group (L11–19) unlocks, isolation
   assert.equal(CHARACTER_REGISTRY.wealthy.requiredHits, 1);
 });
 
-test('E. Fiery Ghost tap-1 dodges sideways and tap-2 catches cleanly', () => {
+test('E. Fiery Ghost tap-1 dodges sideways and remaining Clicker RPG taps catch cleanly', () => {
   const rng = makeRng(31337);
   const state = createInitialState(430, 900, 0, 'normal');
   startGame(state, rng, 13, 'normal');
@@ -284,38 +284,44 @@ test('E. Fiery Ghost tap-1 dodges sideways and tap-2 catches cleanly', () => {
   fiery.emergeProgress = 1;
   fiery.phaseTime = 0;
   fiery.phaseDuration = 4;
+  const startHp = fiery.hp;
 
   const spawn = state.spawnPoints.find((s) => s.id === fiery.spawnId)!;
   const b1 = getGhostVisualBounds(fiery, spawn, state.swampMesh);
   const tap1 = handlePointerTap(state, b1.cx, b1.hitCy, rng);
   assert.equal(tap1.hit, true);
   assert.equal(tap1.partialHit, true);
-  assert.equal(fiery.hp, 1);
+  assert.equal(fiery.hp, startHp - 2);
   assert.ok((fiery.fieryDodgeTimer ?? 0) > 0, 'Tap 1 must trigger Fiery lateral dodge');
 
-  // Step through lateral dodge
+  // Step through lateral dodge (isolate hero auto-attack)
   for (let i = 0; i < 20; i++) {
+    state.heroAutoAttack.timer = -999;
     stepGame(state, 0.02, rng);
   }
   assert.ok(Math.abs(fiery.dodgeOffsetX ?? 0) > 10, 'Fiery ghost should have shifted laterally');
 
-  const b2 = getGhostVisualBounds(fiery, spawn, state.swampMesh);
-  const tap2 = handlePointerTap(state, b2.cx, b2.hitCy, rng);
-  assert.equal(tap2.hit, true);
-  assert.equal(tap2.partialHit, undefined);
+  let finalTap = tap1;
+  for (let t = 0; t < 100 && !fiery.caught; t++) {
+    state.hitstopTimer = 0;
+    const b2 = getGhostVisualBounds(fiery, spawn, state.swampMesh);
+    finalTap = handlePointerTap(state, b2.cx, b2.hitCy, rng);
+  }
+  assert.equal(finalTap.hit, true);
+  assert.equal(finalTap.partialHit, undefined);
   assert.equal(fiery.caught, true);
 });
 
 test('C, F, H. Rapid continuous tapping NEVER pauses/freezes Boss approach or foreground attack; attacks count +1 escape, 0 EXP, 0 combo gain', () => {
-  // Verify all 5 milestone Boss HP & base points
+  // Verify all 5 milestone Boss Clicker RPG 2x HP & base points
   assert.deepEqual(
-    [10, 20, 30, 40, 50].map((l) => [getBossConfig(l).maxHp, getBossConfig(l).baseRewardPoints]),
+    [10, 20, 30, 40, 50].map((l) => [getBossConfig(l, 'normal').maxHp, getBossConfig(l, 'normal').baseRewardPoints]),
     [
-      [50, 150],
-      [100, 300],
-      [150, 450],
-      [200, 600],
-      [250, 750],
+      [966, 150],
+      [2538, 300],
+      [4802, 450],
+      [7906, 600],
+      [11932, 750],
     ]
   );
 
@@ -354,9 +360,11 @@ test('C, F, H. Rapid continuous tapping NEVER pauses/freezes Boss approach or fo
 
     // Step through full approach + at least 1 complete foreground attack cycle while tapping every 0.12s
     // (keep taps below maxHp so Boss stays alive to execute its foreground strike!)
-    const maxSafeTaps = bossB.boss!.maxHp - 5;
+    const maxSafeTaps = Math.floor(bossB.boss!.maxHp / 2) - 5;
     for (let step = 0; step < 320; step++) {
       const dt = 0.05;
+      untouched.heroAutoAttack.timer = -999;
+      tapped.heroAutoAttack.timer = -999;
       const evA = stepGame(untouched, dt, rngA);
       const evB = stepGame(tapped, dt, rngB);
 

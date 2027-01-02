@@ -290,6 +290,7 @@ test('Real-gameplay timer levelPlayElapsedSec triggers item intro modal at exact
 
     // Play 3.0s of real gameplay
     for (let i = 0; i < 60; i++) {
+      state.heroAutoAttack.timer = -999;
       stepGame(state, 0.05, rng);
     }
     assert.ok(
@@ -311,6 +312,7 @@ test('Real-gameplay timer levelPlayElapsedSec triggers item intro modal at exact
     // Resume and play 2.0s more (total 5.0s) -> enters 1-second special transition surge
     resumeGame(state);
     for (let i = 0; i < 40; i++) {
+      state.heroAutoAttack.timer = -999;
       stepGame(state, 0.05, rng);
     }
     assert.ok(
@@ -417,8 +419,13 @@ test('Temporary pre-item-intro ghost surge boosts density briefly, causes zero s
   const xpBefore = state.levelXp;
   const caughtBefore = state.caughtCount;
 
-  const tapRes = handlePointerTap(state, bounds.cx, bounds.hitCy, deterministicRng);
+  let tapRes = handlePointerTap(state, bounds.cx, bounds.hitCy, deterministicRng);
+  for (let t = 0; t < 25 && !tappableSurge.caught; t++) {
+    state.hitstopTimer = 0;
+    tapRes = handlePointerTap(state, bounds.cx, bounds.hitCy, deterministicRng);
+  }
   assert.equal(tapRes.hit, true);
+  assert.equal(tappableSurge.caught, true);
   assert.ok(tapRes.pointsAwarded > 0, 'Real tap on intro ghost must award real score');
   assert.ok((tapRes.xpAwarded ?? 0) > 0, 'Real tap on intro ghost must award real XP');
   assert.ok(state.score > scoreBefore);

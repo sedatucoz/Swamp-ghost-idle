@@ -414,10 +414,12 @@ test('Real 3.0s Phoenix auto-attack executes genuine gameplay hit/kill with XP, 
   spawned.phaseDuration = 10;
   spawned.hp = 1;
   spawned.maxHp = 1;
+  state.spawnCooldown = 999;
 
-  // Step 2.90s (58 frames * 0.05s): should NOT have fired yet
+  // Step 2.90s (58 frames * 0.05s): Phoenix should NOT have fired yet (isolate Hero auto-attack)
   let autoAttackEvent = null;
   for (let i = 0; i < 58; i++) {
+    state.heroAutoAttack.timer = -999;
     const ev = stepGame(state, 0.05, deterministicRng);
     if (ev.phoenixAutoAttack) autoAttackEvent = ev.phoenixAutoAttack;
   }
@@ -427,6 +429,7 @@ test('Real 3.0s Phoenix auto-attack executes genuine gameplay hit/kill with XP, 
   // Step 0.15s more (3 frames * 0.05s) across 3.0s threshold: Phoenix fires REAL auto-attack!
   let triggerEv = null;
   for (let i = 0; i < 3; i++) {
+    state.heroAutoAttack.timer = -999;
     const ev = stepGame(state, 0.05, deterministicRng);
     if (ev.phoenixAutoAttack) triggerEv = ev.phoenixAutoAttack;
   }
@@ -472,6 +475,7 @@ test('Real 3.0s Phoenix auto-attack executes genuine gameplay hit/kill with XP, 
   state.ghosts = [offGhost];
   let firedWhileOff = false;
   for (let i = 0; i < 80; i++) {
+    state.heroAutoAttack.timer = -999;
     const ev = stepGame(state, 0.05, deterministicRng);
     if (ev.phoenixAutoAttack) firedWhileOff = true;
   }

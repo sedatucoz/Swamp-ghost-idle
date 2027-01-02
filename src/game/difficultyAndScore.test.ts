@@ -24,6 +24,7 @@ import {
   startGame,
   stepGame,
 } from './engine';
+import { getRegularGhostMaxHp, HERO_BASE_ATTACK_POWER } from './heroAttack';
 import { getLevelConfig, LEVEL_TRANSITION_DURATION } from './levels';
 import { normalizeUsernameKey, validateUsername } from './username';
 import { ScoreSessionRegistry } from '../server/scoreValidator';
@@ -82,7 +83,7 @@ test('base ghost points and centralized integer-rounded difficulty + combo multi
   assert.equal(CHARACTER_REGISTRY.approacher.points, 20);
   assert.equal(CHARACTER_REGISTRY.tall.points, 25);
   assert.equal(CHARACTER_REGISTRY.fat.points, 40);
-  assert.equal(CHARACTER_REGISTRY.rare.points, 100);
+  assert.equal(CHARACTER_REGISTRY.rare.points, 35);
 
   // Prompt reference table: Normal Ghost (10 base, 1x combo)
   assert.equal(calculateFinalGhostScore(10, 'very_easy', 1), 10);
@@ -105,10 +106,10 @@ test('base ghost points and centralized integer-rounded difficulty + combo multi
   assert.equal(calculateFinalGhostScore(20, 'normal', 15), Math.round(20 * 1.5 * 4)); // 120
   assert.equal(calculateFinalGhostScore(40, 'master', 20), 600);
 
-  // Boss reward uses the same centralized multiplier math
-  assert.equal(calculateBossDefeatReward(10, 1, 'very_easy'), 100);
-  assert.equal(calculateBossDefeatReward(10, 1, 'easy'), 125);
-  assert.equal(calculateBossDefeatReward(10, 1, 'master'), 300);
+  // Boss reward uses the same centralized multiplier math (L10 Rare Ghost Boss base = 150)
+  assert.equal(calculateBossDefeatReward(10, 1, 'very_easy'), 150);
+  assert.equal(calculateBossDefeatReward(10, 1, 'easy'), 188);
+  assert.equal(calculateBossDefeatReward(10, 1, 'master'), 450);
 
   // Zero fractional scores across all ghost types, difficulties, and streaks
   const baseScores = [10, 15, 20, 25, 30, 35, 40, 60, 100];
@@ -125,14 +126,15 @@ test('base ghost points and centralized integer-rounded difficulty + combo multi
 test('multi-tap ghosts award points ONLY on the final tap and never double-award', () => {
   const state = createInitialState(1280, 720, 0, 'hard');
   startGame(state, () => 0.5, 1, 'hard');
-  // Clear initial scheduled spawns and manually spawn a 3-hit Fat Ghost
+  // Clear initial scheduled spawns and manually spawn a Fat Ghost with Clicker RPG HP
   state.ghosts = [];
   state.spawnPoints = [];
   state.poolSurfaces = [];
   state.spawnCooldown = 999;
   const fat = spawnRandomGhost(state, () => 0.5, false, 'fat', 'emerge');
   assert.ok(fat);
-  assert.equal(fat.maxHp, 3);
+  const expectedMaxHp = getRegularGhostMaxHp('fat', 1, 'standard', 'hard');
+  assert.equal(fat.maxHp, expectedMaxHp);
 
   // Advance until hovering so it is cleanly tappable
   fat.lifecycle = 'hovering';
@@ -143,37 +145,32 @@ test('multi-tap ghosts award points ONLY on the final tap and never double-award
   assert.ok(spawn);
   const bounds = getGhostVisualBounds(fat, spawn, state.swampMesh);
 
-  // Tap 1: damaged (hp 3 -> 2), 0 points
-  const r1 = handlePointerTap(state, bounds.cx, bounds.hitCy);
-  assert.equal(r1.hit, true);
-  assert.equal(fat.hp, 2);
-  assert.equal(fat.caught, false);
-  assert.equal(state.score, 0);
+  const totalTaps = Math.ceil(expectedMaxHp / HERO_BASE_ATTACK_POWER);
+  for (let tap = 1; tap < totalTaps; tap++) {
+    const r = handlePointerTap(state, bounds.cx, bounds.hitCy);
+    assert.equal(r.hit, true);
+    assert.equal(fat.hp, expectedMaxHp - tap * HERO_BASE_ATTACK_POWER);
+    assert.equal(fat.caught, false);
+    assert.equal(state.score, 0);
+  }
 
-  // Tap 2: damaged (hp 2 -> 1), still 0 points
-  const r2 = handlePointerTap(state, bounds.cx, bounds.hitCy);
-  assert.equal(r2.hit, true);
-  assert.equal(fat.hp, 1);
-  assert.equal(fat.caught, false);
-  assert.equal(state.score, 0);
-
-  // Tap 3 (final): caught, awards 40 * 2.0 (hard) * 1 (streak 1) = 80
-  const r3 = handlePointerTap(state, bounds.cx, bounds.hitCy);
-  assert.equal(r3.hit, true);
+  // Final tap: caught, awards 40 * 2.0 (hard) * 1 (streak 1) = 80
+  const rFinal = handlePointerTap(state, bounds.cx, bounds.hitCy);
+  assert.equal(rFinal.hit, true);
   assert.equal(fat.caught, true);
   assert.equal(state.score, 80);
   assert.equal(state.caughtCount, 1);
 
-  // Tap 4 immediately while dying: must NOT award points again
-  const r4 = handlePointerTap(state, bounds.cx, bounds.hitCy);
-  assert.equal(r4.hit, false);
+  // Extra tap immediately while dying: must NOT award points again
+  const rAfter = handlePointerTap(state, bounds.cx, bounds.hitCy);
+  assert.equal(rAfter.hit, false);
   assert.equal(state.score, 80);
   assert.equal(state.caughtCount, 1);
 });
 
 test('difficulty is locked during playing and paused states, editable on title and gameover', () => {
   const state = createInitialState(1280, 720);
-  assert.equal(state.difficulty, 'easy');
+  assert.equal(state.difficulty, 'normal');
 
   // Editable on title
   assert.equal(setGameDifficulty(state, 'master'), true);
@@ -218,22 +215,22 @@ test('All 5 difficulties start slow at Level 1 and noticeably ramp every level t
     const l7 = getLevelConfig(7, difficulty);
     const l8 = getLevelConfig(8, difficulty);
     const l15 = getLevelConfig(15, difficulty);
-    const l20 = getLevelConfig(20, difficulty);
+    const l19 = getLevelConfig(19, difficulty);
     const l25 = getLevelConfig(25, difficulty);
 
-    // Every difficulty starts genuinely slow & approachable at Level 1
-    assert.ok(l1.spawnInterval >= 2.0, `${difficulty} L1 spawnInterval=${l1.spawnInterval} should start slow`);
-    assert.ok(l1.baseHoverDuration >= 2.5, `${difficulty} L1 hover=${l1.baseHoverDuration} should start generous`);
-    assert.ok(l1.maxConcurrent <= 2, `${difficulty} L1 maxConcurrent=${l1.maxConcurrent} should stay sparse`);
+    // Every difficulty starts approachable at Level 1 (with L1-20 2x release spawn frequency)
+    assert.ok(l1.spawnInterval >= 0.75, `${difficulty} L1 spawnInterval=${l1.spawnInterval} should start playable`);
+    assert.ok(l1.baseHoverDuration >= 2.2, `${difficulty} L1 hover=${l1.baseHoverDuration} should start generous`);
+    assert.ok(l1.maxConcurrent <= 3, `${difficulty} L1 maxConcurrent=${l1.maxConcurrent} should stay sparse`);
 
-    // Noticeable monotonic progression every single level from L1 -> L2 -> L3 -> ... -> L20 -> L25
-    const seq = [l1, l2, l3, l5, l6, l7, l8, l15, l20, l25];
+    // Noticeable monotonic progression across the playable non-Boss release band L1 -> L19
+    const seq = [l1, l2, l3, l5, l6, l7, l8, l15, l19];
     for (let i = 0; i < seq.length - 1; i++) {
       const curr = seq[i];
       const next = seq[i + 1];
       assert.ok(
-        next.spawnInterval < curr.spawnInterval,
-        `${difficulty}: L${next.level} spawnInterval (${next.spawnInterval}) must be faster than L${curr.level} (${curr.spawnInterval})`
+        next.spawnInterval <= curr.spawnInterval,
+        `${difficulty}: L${next.level} spawnInterval (${next.spawnInterval}) must not slow down vs L${curr.level} (${curr.spawnInterval})`
       );
       assert.ok(
         next.baseHoverDuration < curr.baseHoverDuration,

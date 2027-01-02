@@ -401,9 +401,9 @@ export function StartConfirmModal({
           onClose();
         }
       }}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[#061116]/76 backdrop-blur-[3px] px-3 py-3 select-none swamp-modal-backdrop pointer-events-auto overflow-y-auto"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[#061116]/76 backdrop-blur-[3px] px-4 py-3 select-none swamp-modal-backdrop pointer-events-auto overflow-y-auto"
     >
-      <div className="relative my-auto w-full max-w-[min(94vw,402px)] pt-[68px] sm:pt-[72px] swamp-modal-enter">
+      <div className="relative my-auto w-full max-w-[min(calc(100vw-2rem),402px)] pt-[68px] sm:pt-[72px] swamp-modal-enter">
         {/* Peeking crowned swamp ghost sitting prominently above the top banner */}
         <div className="pointer-events-none absolute -top-1 left-1/2 -translate-x-1/2 z-10 flex justify-center">
           <CrownedPeekingGhost />
@@ -501,15 +501,15 @@ export function StartConfirmModal({
           )}
 
           {/* Twin Reference Bottom Action Buttons: HARİTAYA DÖN (left) & DEVAM ET (right) */}
-          <div className="relative z-10 mt-2 grid grid-cols-2 gap-2.5 sm:gap-3">
+          <div className="relative z-10 mt-2 grid grid-cols-2 gap-2 sm:gap-3">
             <SwampButton
               variant="small"
               data-testid="start-confirm-map-btn"
               onClick={onOpenMap}
-              className="w-full !min-w-0 !h-[50px]"
-              textClassName="!px-2 !text-[12px] sm:!text-[13px]"
+              className="w-full !min-w-0 !h-[48px] sm:!h-[50px]"
+              textClassName="!px-1.5 !gap-1 !text-[10px] min-[390px]:!text-[11px] sm:!text-[13px]"
             >
-              <MapIcon className="h-4 w-4 shrink-0 text-[#FDE68A]" aria-hidden="true" />
+              <MapIcon className="h-3.5 w-3.5 sm:h-4 sm:w-4 shrink-0 text-[#FDE68A]" aria-hidden="true" />
               <span>HARİTAYA DÖN</span>
             </SwampButton>
 
@@ -517,10 +517,10 @@ export function StartConfirmModal({
               variant="medium"
               data-testid="start-confirm-continue-btn"
               onClick={onContinue}
-              className="w-full !min-w-0 !h-[50px]"
-              textClassName="!px-2 !text-[13.5px] sm:!text-[15px]"
+              className="w-full !min-w-0 !h-[48px] sm:!h-[50px]"
+              textClassName="!px-1.5 !gap-1 !text-[11.5px] min-[390px]:!text-[12.5px] sm:!text-[15px]"
             >
-              <Play className="h-4 w-4 shrink-0 fill-[#FEF08A] text-[#FEF08A]" aria-hidden="true" />
+              <Play className="h-3.5 w-3.5 sm:h-4 sm:w-4 shrink-0 fill-[#FEF08A] text-[#FEF08A]" aria-hidden="true" />
               <span>DEVAM ET</span>
             </SwampButton>
           </div>

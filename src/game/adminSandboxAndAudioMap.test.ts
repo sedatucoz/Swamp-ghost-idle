@@ -279,17 +279,17 @@ test('Admin Sandbox exposes all 19 defined helpers individually with Lv 1–5 & 
   }
 });
 
-test('All 5 Boss definitions remain completely unchanged (HP 50/100/150/200/250)', () => {
+test('All 5 Boss definitions match Clicker RPG 2x HP (966/2538/4802/7906/11932 on normal)', () => {
   const expected: ReadonlyArray<{ level: number; kind: string; hp: number }> = [
-    { level: 10, kind: 'rare', hp: 50 },
-    { level: 20, kind: 'giant', hp: 100 },
-    { level: 30, kind: 'angry_boss', hp: 150 },
-    { level: 40, kind: 'poison_balloon', hp: 200 },
-    { level: 50, kind: 'swamp_monster', hp: 250 },
+    { level: 10, kind: 'rare', hp: 966 },
+    { level: 20, kind: 'giant', hp: 2538 },
+    { level: 30, kind: 'angry_boss', hp: 4802 },
+    { level: 40, kind: 'poison_balloon', hp: 7906 },
+    { level: 50, kind: 'swamp_monster', hp: 11932 },
   ];
 
   for (const item of expected) {
-    const cfg = getBossConfig(item.level);
+    const cfg = getBossConfig(item.level, 'normal');
     assert.ok(cfg, `Boss config missing for level ${item.level}`);
     assert.equal(cfg.kind, item.kind);
     assert.equal(cfg.maxHp, item.hp);

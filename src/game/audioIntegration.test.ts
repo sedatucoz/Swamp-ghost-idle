@@ -263,10 +263,14 @@ test('Empty swamp taps and repeated taps on an already-disappearing ghost never 
   assert.ok(sp);
   const bounds = getGhostVisualBounds(ghost, sp, state.swampMesh);
 
-  const firstTap = handlePointerTap(state, bounds.cx, bounds.hitCy, rng);
-  assert.equal(firstTap.hit, true);
-  assert.equal(firstTap.partialHit, undefined);
-  assert.equal(firstTap.ghostId, ghost.id);
+  let killTap = handlePointerTap(state, bounds.cx, bounds.hitCy, rng);
+  for (let t = 0; t < 20 && !ghost.caught; t++) {
+    state.hitstopTimer = 0;
+    killTap = handlePointerTap(state, bounds.cx, bounds.hitCy, rng);
+  }
+  assert.equal(killTap.hit, true);
+  assert.equal(killTap.partialHit, undefined);
+  assert.equal(killTap.ghostId, ghost.id);
 
   const secondTap = handlePointerTap(state, bounds.cx, bounds.hitCy, rng);
   assert.equal(secondTap.hit, false);

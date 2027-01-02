@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { Crown, Flame, ShoppingBag, Star, X } from 'lucide-react';
 import { DRAGON_FULL_EVOLUTION_OFFERS } from '../game/economyConfig';
 
@@ -41,6 +41,18 @@ export function DragonOfferModal({
   onOpenDragonDetails,
   onClose,
 }: DragonOfferModalProps) {
+  useEffect(() => {
+    if (!open) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !billingBusy) {
+        e.preventDefault();
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [open, billingBusy, onClose]);
+
   if (!open) return null;
 
   const isMaxDragon = dragonOwned && dragonEvolutionLevel >= 5;

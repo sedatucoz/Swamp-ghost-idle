@@ -596,6 +596,7 @@ test('Level 2-6 interactive item demos: fixes ghost auto-disappearance bug & Lev
 
     // Step for 3.5 seconds while waiting for player to tap ability — demo ghosts MUST remain alive!
     for (let i = 0; i < 70; i++) {
+      gs.heroAutoAttack.timer = -999;
       stepGame(gs, 0.05);
     }
     const stillAlive = gs.ghosts.filter((g) => g.isIntroDemoGhost && !g.caught && g.lifecycle !== 'dying');
@@ -614,7 +615,10 @@ test('Level 2-6 interactive item demos: fixes ghost auto-disappearance bug & Lev
   startGame(gs4, Math.random, 4, 'normal');
   startItemIntroSurge(gs4, Math.random);
   commitItemIntroUse(gs4);
-  for (let i = 0; i < 16; i++) stepGame(gs4, 0.05);
+  for (let i = 0; i < 16; i++) {
+    gs4.heroAutoAttack.timer = -999;
+    stepGame(gs4, 0.05);
+  }
   const netRes = activateAbility(gs4, 'ability_magic_net');
   assert.equal(netRes.ok, true);
   assert.equal(netRes.targetingArmed, true);
@@ -649,6 +653,7 @@ test('Level 2-6 interactive item demos: fixes ghost auto-disappearance bug & Lev
   commitItemIntroUse(gs6);
   const coinsBeforeMagnet = gs6.runCoins;
   for (let i = 0; i < 60; i++) {
+    gs6.heroAutoAttack.timer = -999;
     stepGame(gs6, 0.05);
   }
   const waitingCoins = gs6.drops.filter((d) => d.kind === 'gold' && d.isIntroDemoDrop && !d.collected);
@@ -662,6 +667,7 @@ test('Level 2-6 interactive item demos: fixes ghost auto-disappearance bug & Lev
 
   // Step 2.5s so staggered pull finishes completely
   for (let i = 0; i < 50; i++) {
+    gs6.heroAutoAttack.timer = -999;
     stepGame(gs6, 0.05);
   }
   assert.equal(

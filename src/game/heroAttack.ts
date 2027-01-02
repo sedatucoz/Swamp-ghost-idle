@@ -3,14 +3,14 @@
  * Non-Recursive Combat Resolution, Fractional Gold Accumulator, and Ghost HP Rules.
  *
  * Eight Unlimited Upgrades (4×2 In-Game Hero Upgrade Bar):
- * 1. Saldırı Gücü       (`heroAttackUpgradeLevel`)       : Damage = 2 + lv | Costs: 10, 12, 14, 16 -> ×1.045
- * 2. Kritik Hasar       (`heroCritDamageUpgradeLevel`)   : Fixed 2× crit, Chance = 60*lv/(lv+300)% | Costs: 10, 15, 20, 25 -> ×1.05
- * 3. Çift Vuruş         (`heroDoubleStrikeUpgradeLevel`) : Chance = 30*lv/(lv+300)%, 20% primary dmg to 2nd ghost (whiffs if solo) | Costs: 20, 30, 40 -> ×1.06
- * 4. Altın Ustalığı     (`heroGoldMasteryUpgradeLevel`)  : +1% per level (ghost & Boss kills ONLY) | Costs: 100 -> ×1.02
- * 5. Saldırı Hızı       (`heroAttackSpeedUpgradeLevel`)  : Auto-attack ONLY, reduction = 30*lv/(lv+1500)%, interval = 1.2*(1-p/100)s | Costs: 30 -> ×1.04
- * 6. Zincirleme Saldırı (`heroChainAttackUpgradeLevel`)  : Chance = 35*lv/(lv+250)%, max 1 jump, 50% primary dmg | Costs: 50 -> ×1.05
- * 7. Alan Hasarı        (`heroAreaDamageUpgradeLevel`)   : Splash = 60*lv/(lv+100)% to max 2 nearby living ghosts | Costs: 75 -> ×1.055
- * 8. Kombo Ustalığı     (`heroComboMasteryUpgradeLevel`) : +lv * max(0, comboMult - 1) flat primary dmg | Costs: 40 -> ×1.05
+ * 1. Saldırı Gücü       (`heroAttackUpgradeLevel`)       : Damage = 2 + lv | Costs: 10, 14, 19, 25 -> ×1.12
+ * 2. Kritik Hasar       (`heroCritDamageUpgradeLevel`)   : Fixed 2× crit, Chance = 60*lv/(lv+24)% | Costs: 14, 19, 25, 32 -> ×1.13
+ * 3. Çift Vuruş         (`heroDoubleStrikeUpgradeLevel`) : Chance = 30*lv/(lv+18)%, 30% primary dmg to 2nd ghost (whiffs if solo) | Costs: 18, 24, 32 -> ×1.13
+ * 4. Altın Ustalığı     (`heroGoldMasteryUpgradeLevel`)  : +5% per level (ghost & Boss kills ONLY) | Costs: 22, 30, 40 -> ×1.14
+ * 5. Saldırı Hızı       (`heroAttackSpeedUpgradeLevel`)  : Auto-attack ONLY, reduction = 50*lv/(lv+14)%, interval = 1.2*(1-p/100)s (min 0.60s) | Costs: 15, 20, 27 -> ×1.12
+ * 6. Zincirleme Saldırı (`heroChainAttackUpgradeLevel`)  : Chance = 35*lv/(lv+16)%, max 1 jump, 50% primary dmg | Costs: 24, 32, 42 -> ×1.13
+ * 7. Alan Hasarı        (`heroAreaDamageUpgradeLevel`)   : Splash = 60*lv/(lv+20)% to max 2 nearby living ghosts | Costs: 28, 37, 48 -> ×1.14
+ * 8. Kombo Ustalığı     (`heroComboMasteryUpgradeLevel`) : +lv * max(0, comboMult - 1) flat primary dmg | Costs: 24, 34, 46 -> ×1.16
  *
  * Strict Non-Recursion Rule:
  * - Only primary attacks (manual tap or Hero auto-attack) roll Crit, Çift Vuruş, Zincirleme Saldırı, and Alan Hasarı.
@@ -37,6 +37,9 @@ export const HERO_UNLIMITED_UPGRADE_SAFETY_CAP = 1_000_000;
 /**
  * Computes strictly monotonic, deterministic unlimited upgrade costs from an
  * explicit early prefix table followed by iterative rounded geometric growth.
+ * Levels 0..29 use the exact per-card growthMultiplier; beyond level 29 the step
+ * tapers smoothly so Lv 100–1000+ costs remain strictly increasing without
+ * saturating IEEE-754 MAX_SAFE_INTEGER.
  */
 function computeUnlimitedUpgradeCost(
   prefixCosts: readonly number[],
@@ -52,7 +55,11 @@ function computeUnlimitedUpgradeCost(
   }
   let cost = prefixCosts[prefixCosts.length - 1];
   for (let i = prefixCosts.length; i <= safeLevel; i++) {
-    const grown = Math.round(cost * growthMultiplier);
+    const stepMult =
+      i < 30
+        ? growthMultiplier
+        : 1 + (growthMultiplier - 1) / (1 + (i - 29) * 0.06);
+    const grown = Math.round(cost * stepMult);
     cost = Math.max(cost + 1, grown);
     if (cost >= Number.MAX_SAFE_INTEGER) {
       return Number.MAX_SAFE_INTEGER;
@@ -73,8 +80,8 @@ function normalizeUnlimitedLevel(raw: unknown): number {
 
 export const HERO_BASE_ATTACK_POWER = 2;
 export const HERO_ATTACK_BASE_UPGRADE_COST = 10;
-export const HERO_ATTACK_COST_PREFIX: readonly number[] = Object.freeze([10, 12, 14, 16]);
-export const HERO_ATTACK_COST_MULTIPLIER = 1.045;
+export const HERO_ATTACK_COST_PREFIX: readonly number[] = Object.freeze([10, 14, 19, 25]);
+export const HERO_ATTACK_COST_MULTIPLIER = 1.12;
 export const HERO_MAX_ATTACK_UPGRADE_LEVEL = HERO_UNLIMITED_UPGRADE_SAFETY_CAP;
 export const HERO_ATTACK_UPGRADE_ITEM_ID = 'hero_attack_power_upgrade';
 
@@ -87,7 +94,7 @@ export function getHeroAttackPower(upgradeLevel: number): number {
   return HERO_BASE_ATTACK_POWER + normalizeHeroAttackUpgradeLevel(upgradeLevel);
 }
 
-/** Next Saldırı Gücü cost: lv 0..3 = [10, 12, 14, 16], then ×1.045. */
+/** Next Saldırı Gücü cost: lv 0..3 = [10, 14, 19, 25], then ×1.12 (tapered past lv 29). */
 export function getHeroAttackUpgradeCost(currentUpgradeLevel: number): number {
   return computeUnlimitedUpgradeCost(
     HERO_ATTACK_COST_PREFIX,
@@ -113,9 +120,9 @@ export const HERO_BASE_COMBO_MASTERY_LEVEL = 0;
 export const HERO_CRIT_DAMAGE_STEP_MULT = 0;
 export const HERO_MAX_CRIT_DAMAGE_MULT = HERO_FIXED_CRIT_MULTIPLIER;
 export const HERO_MAX_CRIT_DAMAGE_UPGRADE_LEVEL = HERO_UNLIMITED_UPGRADE_SAFETY_CAP;
-export const HERO_CRIT_DAMAGE_BASE_UPGRADE_COST = 10;
-export const HERO_CRIT_CARD_COST_PREFIX: readonly number[] = Object.freeze([10, 15, 20, 25]);
-export const HERO_CRIT_CARD_COST_MULTIPLIER = 1.05;
+export const HERO_CRIT_DAMAGE_BASE_UPGRADE_COST = 14;
+export const HERO_CRIT_CARD_COST_PREFIX: readonly number[] = Object.freeze([14, 19, 25, 32]);
+export const HERO_CRIT_CARD_COST_MULTIPLIER = 1.13;
 export const HERO_CRIT_DAMAGE_UPGRADE_ITEM_ID = 'hero_crit_damage_upgrade';
 
 export function normalizeHeroCritDamageUpgradeLevel(raw: unknown): number {
@@ -124,13 +131,13 @@ export function normalizeHeroCritDamageUpgradeLevel(raw: unknown): number {
 
 /**
  * Clicker RPG Kritik Hasar card critical chance formula:
- *   CritChance%(lv) = 60 * lv / (lv + 300)
+ *   CritChance%(lv) = 60 * lv / (lv + 24)
  * Approaches 60% asymptotically; strictly monotonic and unlimited.
  */
 export function getHeroCritCardChancePct(upgradeLevel: number): number {
   const lv = normalizeHeroCritDamageUpgradeLevel(upgradeLevel);
   if (lv <= 0) return 0;
-  return (60 * lv) / (lv + 300);
+  return (60 * lv) / (lv + 24);
 }
 
 /** Fixed 2× critical hit damage multiplier. */
@@ -142,7 +149,7 @@ export function isHeroCritDamageMaxed(_upgradeLevel: number): boolean {
   return false;
 }
 
-/** Next Kritik Hasar cost: lv 0..3 = [10, 15, 20, 25], then ×1.05. */
+/** Next Kritik Hasar cost: lv 0..3 = [14, 19, 25, 32], then ×1.13 (tapered past lv 29). */
 export function getHeroCritDamageUpgradeCost(currentUpgradeLevel: number): number {
   return computeUnlimitedUpgradeCost(
     HERO_CRIT_CARD_COST_PREFIX,
@@ -198,17 +205,17 @@ export function buildHeroCritChanceUpgradeKey(targetUpgradeLevel: number): strin
 }
 
 // ============================================================================
-// 3. Çift Vuruş (Double Strike — 20% primary dmg to 2nd living ghost) — UNLIMITED
+// 3. Çift Vuruş (Double Strike — 30% primary dmg to 2nd living ghost) — UNLIMITED
 // ============================================================================
 
 export const HERO_BASE_DOUBLE_STRIKE_CHANCE_PCT = 0;
 export const HERO_DOUBLE_STRIKE_STEP_PCT = 2;
 export const HERO_MAX_DOUBLE_STRIKE_CHANCE_PCT = 30;
 export const HERO_MAX_DOUBLE_STRIKE_UPGRADE_LEVEL = HERO_UNLIMITED_UPGRADE_SAFETY_CAP;
-export const HERO_DOUBLE_STRIKE_BASE_UPGRADE_COST = 20;
-export const HERO_DOUBLE_STRIKE_COST_PREFIX: readonly number[] = Object.freeze([20, 30, 40]);
-export const HERO_DOUBLE_STRIKE_COST_MULTIPLIER = 1.06;
-export const HERO_DOUBLE_STRIKE_SECONDARY_DAMAGE_RATIO = 0.2;
+export const HERO_DOUBLE_STRIKE_BASE_UPGRADE_COST = 18;
+export const HERO_DOUBLE_STRIKE_COST_PREFIX: readonly number[] = Object.freeze([18, 24, 32]);
+export const HERO_DOUBLE_STRIKE_COST_MULTIPLIER = 1.13;
+export const HERO_DOUBLE_STRIKE_SECONDARY_DAMAGE_RATIO = 0.3;
 export const HERO_DOUBLE_STRIKE_UPGRADE_ITEM_ID = 'hero_double_strike_upgrade';
 
 export function normalizeHeroDoubleStrikeUpgradeLevel(raw: unknown): number {
@@ -217,20 +224,20 @@ export function normalizeHeroDoubleStrikeUpgradeLevel(raw: unknown): number {
 
 /**
  * Clicker RPG Çift Vuruş chance formula:
- *   DoubleStrike%(lv) = 30 * lv / (lv + 300)
- * When triggered, deals 20% of primary damage to a 2nd living ghost; whiffs if solo.
+ *   DoubleStrike%(lv) = 30 * lv / (lv + 18)
+ * When triggered, deals 30% of primary damage to a 2nd living ghost; whiffs if solo.
  */
 export function getHeroDoubleStrikeChancePct(upgradeLevel: number): number {
   const lv = normalizeHeroDoubleStrikeUpgradeLevel(upgradeLevel);
   if (lv <= 0) return 0;
-  return (30 * lv) / (lv + 300);
+  return (30 * lv) / (lv + 18);
 }
 
 export function isHeroDoubleStrikeMaxed(_upgradeLevel: number): boolean {
   return false;
 }
 
-/** Next Çift Vuruş cost: lv 0..2 = [20, 30, 40], then ×1.06. */
+/** Next Çift Vuruş cost: lv 0..2 = [18, 24, 32], then ×1.13 (tapered past lv 29). */
 export function getHeroDoubleStrikeUpgradeCost(currentUpgradeLevel: number): number {
   return computeUnlimitedUpgradeCost(
     HERO_DOUBLE_STRIKE_COST_PREFIX,
@@ -245,16 +252,16 @@ export function buildHeroDoubleStrikeUpgradeKey(targetUpgradeLevel: number): str
 }
 
 // ============================================================================
-// 4. Altın Ustalığı (Gold Mastery — +1% per level, ghost & Boss kills ONLY) — UNLIMITED
+// 4. Altın Ustalığı (Gold Mastery — +5% per level, ghost & Boss kills ONLY) — UNLIMITED
 // ============================================================================
 
 export const HERO_BASE_GOLD_MASTERY_PCT = 0;
-export const HERO_GOLD_MASTERY_STEP_PCT = 1;
+export const HERO_GOLD_MASTERY_STEP_PCT = 5;
 export const HERO_MAX_GOLD_MASTERY_PCT = HERO_UNLIMITED_UPGRADE_SAFETY_CAP;
 export const HERO_MAX_GOLD_MASTERY_UPGRADE_LEVEL = HERO_UNLIMITED_UPGRADE_SAFETY_CAP;
-export const HERO_GOLD_MASTERY_BASE_UPGRADE_COST = 100;
-export const HERO_GOLD_MASTERY_COST_PREFIX: readonly number[] = Object.freeze([100]);
-export const HERO_GOLD_MASTERY_COST_MULTIPLIER = 1.02;
+export const HERO_GOLD_MASTERY_BASE_UPGRADE_COST = 22;
+export const HERO_GOLD_MASTERY_COST_PREFIX: readonly number[] = Object.freeze([22, 30, 40]);
+export const HERO_GOLD_MASTERY_COST_MULTIPLIER = 1.14;
 export const HERO_GOLD_MASTERY_UPGRADE_ITEM_ID = 'hero_gold_mastery_upgrade';
 
 export function normalizeHeroGoldMasteryUpgradeLevel(raw: unknown): number {
@@ -262,7 +269,7 @@ export function normalizeHeroGoldMasteryUpgradeLevel(raw: unknown): number {
 }
 
 /**
- * Clicker RPG Altın Ustalığı bonus: strictly +1% per level (unlimited).
+ * Clicker RPG Altın Ustalığı bonus: strictly +5% per level (unlimited).
  * Applies ONLY to normal ghost kill gold and Boss kill gold.
  */
 export function getHeroGoldMasteryPct(upgradeLevel: number): number {
@@ -274,7 +281,7 @@ export function isHeroGoldMasteryMaxed(_upgradeLevel: number): boolean {
   return false;
 }
 
-/** Next Altın Ustalığı cost: lv 0 = 100, then ×1.02. */
+/** Next Altın Ustalığı cost: lv 0..2 = [22, 30, 40], then ×1.14 (tapered past lv 29). */
 export function getHeroGoldMasteryUpgradeCost(currentUpgradeLevel: number): number {
   return computeUnlimitedUpgradeCost(
     HERO_GOLD_MASTERY_COST_PREFIX,
@@ -307,11 +314,11 @@ export function applyHeroGoldMasteryBonus(baseGold: number, goldMasteryPct: numb
 export const HERO_AUTO_ATTACK_BASE_INTERVAL_SEC = 1.2;
 export const HERO_BASE_ATTACK_SPEED = Number((1 / HERO_AUTO_ATTACK_BASE_INTERVAL_SEC).toFixed(3));
 export const HERO_ATTACK_SPEED_STEP = 0.02;
-export const HERO_MAX_ATTACK_SPEED = Number((1 / (HERO_AUTO_ATTACK_BASE_INTERVAL_SEC * 0.7)).toFixed(3));
+export const HERO_MAX_ATTACK_SPEED = Number((1 / (HERO_AUTO_ATTACK_BASE_INTERVAL_SEC * 0.5)).toFixed(3));
 export const HERO_MAX_ATTACK_SPEED_UPGRADE_LEVEL = HERO_UNLIMITED_UPGRADE_SAFETY_CAP;
-export const HERO_ATTACK_SPEED_BASE_UPGRADE_COST = 30;
-export const HERO_ATTACK_SPEED_COST_PREFIX: readonly number[] = Object.freeze([30]);
-export const HERO_ATTACK_SPEED_COST_MULTIPLIER = 1.04;
+export const HERO_ATTACK_SPEED_BASE_UPGRADE_COST = 15;
+export const HERO_ATTACK_SPEED_COST_PREFIX: readonly number[] = Object.freeze([15, 20, 27]);
+export const HERO_ATTACK_SPEED_COST_MULTIPLIER = 1.12;
 export const HERO_ATTACK_SPEED_UPGRADE_ITEM_ID = 'hero_attack_speed_upgrade';
 
 export function normalizeHeroAttackSpeedUpgradeLevel(raw: unknown): number {
@@ -320,23 +327,23 @@ export function normalizeHeroAttackSpeedUpgradeLevel(raw: unknown): number {
 
 /**
  * Clicker RPG Saldırı Hızı auto-attack interval reduction percentage:
- *   SpeedBonus%(lv) = 30 * lv / (lv + 1500)
+ *   SpeedBonus%(lv) = 50 * lv / (lv + 14)
  * Strictly affects Hero auto-attack ONLY — NEVER manual tap cooldown/rate.
  */
 export function getHeroAttackSpeedBonusPct(upgradeLevel: number): number {
   const lv = normalizeHeroAttackSpeedUpgradeLevel(upgradeLevel);
   if (lv <= 0) return 0;
-  return (30 * lv) / (lv + 1500);
+  return (50 * lv) / (lv + 14);
 }
 
 /**
  * Hero auto-attack interval in seconds:
- *   interval = 1.2 * (1 - (30 * lv / (lv + 1500)) / 100)
- * Starts at 1.20s (lv 0) and asymptotically approaches 0.84s.
+ *   interval = 1.2 * (1 - (50 * lv / (lv + 14)) / 100)
+ * Starts at 1.20s (lv 0) and asymptotically approaches 0.60s.
  */
 export function getHeroAutoAttackIntervalSec(upgradeLevel: number): number {
   const reductionPct = getHeroAttackSpeedBonusPct(upgradeLevel);
-  return Math.max(0.84, HERO_AUTO_ATTACK_BASE_INTERVAL_SEC * (1 - reductionPct / 100));
+  return Math.max(0.6, HERO_AUTO_ATTACK_BASE_INTERVAL_SEC * (1 - reductionPct / 100));
 }
 
 /** Auto-attacks per second (derived from getHeroAutoAttackIntervalSec). */
@@ -349,7 +356,7 @@ export function isHeroAttackSpeedMaxed(_upgradeLevel: number): boolean {
   return false;
 }
 
-/** Next Saldırı Hızı cost: lv 0 = 30, then ×1.04. */
+/** Next Saldırı Hızı cost: lv 0..2 = [15, 20, 27], then ×1.12 (tapered past lv 29). */
 export function getHeroAttackSpeedUpgradeCost(currentUpgradeLevel: number): number {
   return computeUnlimitedUpgradeCost(
     HERO_ATTACK_SPEED_COST_PREFIX,
@@ -375,9 +382,9 @@ export const HERO_BASE_CHAIN_ATTACK_PCT = 0;
 export const HERO_CHAIN_ATTACK_STEP_PCT = 1;
 export const HERO_MAX_CHAIN_ATTACK_PCT = 35;
 export const HERO_MAX_CHAIN_ATTACK_UPGRADE_LEVEL = HERO_UNLIMITED_UPGRADE_SAFETY_CAP;
-export const HERO_CHAIN_ATTACK_BASE_UPGRADE_COST = 50;
-export const HERO_CHAIN_ATTACK_COST_PREFIX: readonly number[] = Object.freeze([50]);
-export const HERO_CHAIN_ATTACK_COST_MULTIPLIER = 1.05;
+export const HERO_CHAIN_ATTACK_BASE_UPGRADE_COST = 24;
+export const HERO_CHAIN_ATTACK_COST_PREFIX: readonly number[] = Object.freeze([24, 32, 42]);
+export const HERO_CHAIN_ATTACK_COST_MULTIPLIER = 1.13;
 export const HERO_CHAIN_ATTACK_DAMAGE_RATIO = 0.5;
 export const HERO_CHAIN_ATTACK_MAX_JUMPS = 1;
 export const HERO_CHAIN_ATTACK_UPGRADE_ITEM_ID = 'hero_chain_attack_upgrade';
@@ -388,20 +395,20 @@ export function normalizeHeroChainAttackUpgradeLevel(raw: unknown): number {
 
 /**
  * Clicker RPG Zincirleme Saldırı chance formula:
- *   ChainChance%(lv) = 35 * lv / (lv + 250)
+ *   ChainChance%(lv) = 35 * lv / (lv + 16)
  * Chains to at most 1 other living ghost for 50% of primary damage; never re-chains.
  */
 export function getHeroChainAttackPct(upgradeLevel: number): number {
   const lv = normalizeHeroChainAttackUpgradeLevel(upgradeLevel);
   if (lv <= 0) return 0;
-  return (35 * lv) / (lv + 250);
+  return (35 * lv) / (lv + 16);
 }
 
 export function isHeroChainAttackMaxed(_upgradeLevel: number): boolean {
   return false;
 }
 
-/** Next Zincirleme Saldırı cost: lv 0 = 50, then ×1.05. */
+/** Next Zincirleme Saldırı cost: lv 0..2 = [24, 32, 42], then ×1.13 (tapered past lv 29). */
 export function getHeroChainAttackUpgradeCost(currentUpgradeLevel: number): number {
   return computeUnlimitedUpgradeCost(
     HERO_CHAIN_ATTACK_COST_PREFIX,
@@ -423,9 +430,9 @@ export const HERO_BASE_AREA_DAMAGE_PCT = 0;
 export const HERO_AREA_DAMAGE_STEP_PCT = 1;
 export const HERO_MAX_AREA_DAMAGE_PCT = 60;
 export const HERO_MAX_AREA_DAMAGE_UPGRADE_LEVEL = HERO_UNLIMITED_UPGRADE_SAFETY_CAP;
-export const HERO_AREA_DAMAGE_BASE_UPGRADE_COST = 75;
-export const HERO_AREA_DAMAGE_COST_PREFIX: readonly number[] = Object.freeze([75]);
-export const HERO_AREA_DAMAGE_COST_MULTIPLIER = 1.055;
+export const HERO_AREA_DAMAGE_BASE_UPGRADE_COST = 28;
+export const HERO_AREA_DAMAGE_COST_PREFIX: readonly number[] = Object.freeze([28, 37, 48]);
+export const HERO_AREA_DAMAGE_COST_MULTIPLIER = 1.14;
 export const HERO_AREA_DAMAGE_MAX_TARGETS = 2;
 export const HERO_AREA_DAMAGE_UPGRADE_ITEM_ID = 'hero_area_damage_upgrade';
 
@@ -435,20 +442,20 @@ export function normalizeHeroAreaDamageUpgradeLevel(raw: unknown): number {
 
 /**
  * Clicker RPG Alan Hasarı splash percentage formula:
- *   AreaDamage%(lv) = 60 * lv / (lv + 100)
+ *   AreaDamage%(lv) = 60 * lv / (lv + 20)
  * Applies splash damage to up to 2 nearest living ghosts; never triggers secondary effects.
  */
 export function getHeroAreaDamagePct(upgradeLevel: number): number {
   const lv = normalizeHeroAreaDamageUpgradeLevel(upgradeLevel);
   if (lv <= 0) return 0;
-  return (60 * lv) / (lv + 100);
+  return (60 * lv) / (lv + 20);
 }
 
 export function isHeroAreaDamageMaxed(_upgradeLevel: number): boolean {
   return false;
 }
 
-/** Next Alan Hasarı cost: lv 0 = 75, then ×1.055. */
+/** Next Alan Hasarı cost: lv 0..2 = [28, 37, 48], then ×1.14. */
 export function getHeroAreaDamageUpgradeCost(currentUpgradeLevel: number): number {
   return computeUnlimitedUpgradeCost(
     HERO_AREA_DAMAGE_COST_PREFIX,
@@ -469,9 +476,9 @@ export function buildHeroAreaDamageUpgradeKey(targetUpgradeLevel: number): strin
 export const HERO_BASE_COMBO_MASTERY_BONUS = 0;
 export const HERO_COMBO_MASTERY_STEP_BONUS = 1;
 export const HERO_MAX_COMBO_MASTERY_UPGRADE_LEVEL = HERO_UNLIMITED_UPGRADE_SAFETY_CAP;
-export const HERO_COMBO_MASTERY_BASE_UPGRADE_COST = 40;
-export const HERO_COMBO_MASTERY_COST_PREFIX: readonly number[] = Object.freeze([40]);
-export const HERO_COMBO_MASTERY_COST_MULTIPLIER = 1.05;
+export const HERO_COMBO_MASTERY_BASE_UPGRADE_COST = 24;
+export const HERO_COMBO_MASTERY_COST_PREFIX: readonly number[] = Object.freeze([24, 34, 46]);
+export const HERO_COMBO_MASTERY_COST_MULTIPLIER = 1.16;
 export const HERO_COMBO_MASTERY_UPGRADE_ITEM_ID = 'hero_combo_mastery_upgrade';
 
 export function normalizeHeroComboMasteryUpgradeLevel(raw: unknown): number {
@@ -497,7 +504,7 @@ export function isHeroComboMasteryMaxed(_upgradeLevel: number): boolean {
   return false;
 }
 
-/** Next Kombo Ustalığı cost: lv 0 = 40, then ×1.05. */
+/** Next Kombo Ustalığı cost: lv 0..2 = [24, 34, 46], then ×1.16 (tapered past lv 29). */
 export function getHeroComboMasteryUpgradeCost(currentUpgradeLevel: number): number {
   return computeUnlimitedUpgradeCost(
     HERO_COMBO_MASTERY_COST_PREFIX,
@@ -1086,6 +1093,11 @@ export function applyHeroDamage(currentHp: number, attackDamage: number): number
 // 13. Guaranteed Ghost/Boss Kill Gold & Fractional Gold Accumulator
 // ============================================================================
 
+/** Global kill-gold balance multiplier (50% reduction) applied strictly once to Normal/Special Ghost kills */
+export const GHOST_KILL_GOLD_BALANCE_MULTIPLIER = 0.5;
+/** Global kill-gold balance multiplier (50% reduction) applied strictly once to Boss kills */
+export const BOSS_KILL_GOLD_BALANCE_MULTIPLIER = 0.5;
+
 function roundGold6(value: number): number {
   return Math.max(0, Math.round(value * 1_000_000) / 1_000_000);
 }
@@ -1100,8 +1112,8 @@ export function normalizeFractionalGoldCarry(raw: unknown): number {
 
 /**
  * Exact normal ghost kill gold (may be fractional before accumulation):
- *   baseGold(band) * speciesGoldMult * difficultyGoldMult * (1 + goldMasteryPct / 100)
- * Levels 1–10 base = 2, Levels 11–20 base = 4.
+ *   baseGold(band) * speciesGoldMult * difficultyGoldMult * (1 + goldMasteryPct / 100) * 0.5
+ * Effective base after 50% reduction: Levels 1–10 = 1, Levels 11–20 = 2.
  */
 export function calculateNormalGhostKillGold(
   kind: GhostKind,
@@ -1114,14 +1126,16 @@ export function calculateNormalGhostKillGold(
   const diffMult = getDifficultyClickerGoldMultiplier(difficulty);
   const safeMasteryPct = Math.max(0, Number.isFinite(goldMasteryPct) ? goldMasteryPct : 0);
   const masteryMult = 1 + safeMasteryPct / 100;
-  return roundGold6(baseGold * speciesMult * diffMult * masteryMult);
+  return roundGold6(
+    baseGold * speciesMult * diffMult * masteryMult * GHOST_KILL_GOLD_BALANCE_MULTIPLIER
+  );
 }
 
 /**
- * Exact Boss kill gold (may be fractional on replay, e.g. L20 replay = 3.75):
- * - Level 10 first victory base = 8 (replay 25% = 2)
- * - Level 20 first victory base = 15 (replay 25% = 3.75)
- * Multiplied by difficultyGoldMult (Kolay 1.00, Normal 1.10, Usta 1.20)
+ * Exact Boss kill gold (50% reduction applied strictly once; may be fractional before accumulation):
+ * - Level 10 first victory effective base = 22 (replay 25% = 5.5)
+ * - Level 20 first victory effective base = 38 (replay 25% = 9.5)
+ * Multiplied by difficultyGoldMult (Kolay 1.00, Normal 1.12, Usta 1.30)
  * and Gold Mastery (1 + goldMasteryPct / 100).
  */
 export function calculateBossKillGoldPrecise(
@@ -1130,17 +1144,22 @@ export function calculateBossKillGoldPrecise(
   isFirstDefeat = true,
   goldMasteryPct = 0
 ): number {
-  const spec = getBossContentSpec(bossLevel);
+  const safeBossLevel = Math.max(10, Math.floor(Number.isFinite(bossLevel) ? bossLevel : 10));
+  const spec = getBossContentSpec(safeBossLevel);
   const baseFirstVictory = spec
     ? spec.firstVictoryBaseGold
-    : bossLevel <= 10
-      ? 8
-      : 15;
+    : safeBossLevel <= 10
+      ? 44
+      : safeBossLevel <= 20
+        ? 76
+        : Math.max(76, Math.round(getBaseGhostGoldForLevel(safeBossLevel) * 9.0));
   const ratio = isFirstDefeat ? 1 : (spec?.replayGoldRatio ?? 0.25);
   const diffMult = getDifficultyClickerGoldMultiplier(difficulty);
   const safeMasteryPct = Math.max(0, Number.isFinite(goldMasteryPct) ? goldMasteryPct : 0);
   const masteryMult = 1 + safeMasteryPct / 100;
-  return roundGold6(baseFirstVictory * ratio * diffMult * masteryMult);
+  return roundGold6(
+    baseFirstVictory * ratio * diffMult * masteryMult * BOSS_KILL_GOLD_BALANCE_MULTIPLIER
+  );
 }
 
 export interface FractionalGoldAccumulationResult {
@@ -1151,7 +1170,7 @@ export interface FractionalGoldAccumulationResult {
 
 /**
  * Accumulates fractional gold cleanly without losing small percentage gains
- * (e.g., +0.02 from +1% Altın Ustalığı or 3.75 from Boss replay):
+ * (e.g., +0.01 from +1% Altın Ustalığı or fractional Boss replay rewards):
  * Grants +1 whole gold every time `carry + rawGold >= 1.0`.
  */
 export function accumulateFractionalGold(
@@ -1177,39 +1196,40 @@ export function accumulateFractionalGold(
 // 14. Centralized Regular Ghost HP System (Clicker RPG Levels 1–20 Formula)
 // ============================================================================
 
-/** Starting HP for the very first regular Normal Ghost at Level 1 (Normal difficulty). */
-export const FIRST_NORMAL_GHOST_BASE_HP = 10;
+/** Starting HP for the very first regular Normal Ghost at Level 1 (Normal difficulty, 2x HP balance). */
+export const FIRST_NORMAL_GHOST_BASE_HP = 20;
 
-/** Reference base HP table retained for backwards-compatible imports. */
+/** Reference base HP table retained for backwards-compatible imports (2x HP balance). */
 export const REGULAR_GHOST_BASE_HP_BY_KIND: Readonly<Record<GhostKind, number>> = Object.freeze({
-  normal: 10,
-  small: 8,
-  approacher: 9,
-  tall: 13,
-  fat: 16,
-  scholar: 18,
-  scary: 21,
-  fiery: 19,
-  prankster: 16,
-  wealthy: 17,
-  rare: 15,
-  giant: 17,
-  angry_boss: 18,
-  poison_balloon: 19,
-  swamp_monster: 20,
+  normal: 20,
+  small: 16,
+  approacher: 18,
+  tall: 26,
+  fat: 32,
+  scholar: 36,
+  scary: 42,
+  fiery: 38,
+  prankster: 32,
+  wealthy: 34,
+  rare: 30,
+  giant: 34,
+  angry_boss: 36,
+  poison_balloon: 38,
+  swamp_monster: 40,
 });
 
 /**
- * Authoritative Clicker RPG Normal Ghost HP:
+ * Authoritative Clicker RPG Normal Ghost HP (with 2x HP balance multiplier):
  *   D(L) = 2 + Math.floor((L - 1) / 10)
  *   HP(L) = Math.ceil(5 * D(L) * (1 + 0.01 * ((L - 1) % 10)))
- *   GhostHP = Math.max(1, Math.round(HP(L) * speciesHpMult * difficultyHpMult))
+ *   GhostHP = Math.max(1, Math.round(HP(L) * speciesHpMult * difficultyHpMult)) * 2
  */
 export function getRegularGhostMaxHp(
   kind: GhostKind,
   level: number,
   _encounterCategory: GhostEncounterCategory = 'standard',
-  difficulty: DifficultyId = DEFAULT_DIFFICULTY
+  difficulty: DifficultyId = DEFAULT_DIFFICULTY,
+  heroAttackPower?: number
 ): number {
-  return computeNormalGhostHp(kind, level, difficulty);
+  return computeNormalGhostHp(kind, level, difficulty, heroAttackPower);
 }

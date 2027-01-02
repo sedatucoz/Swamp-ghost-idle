@@ -75,22 +75,26 @@ test('Requirement 3: All 11 non-Dragon catalog helper Gold upgrade costs increas
 test('Requirement 1 & 2: 4 special offer categories live ONLY in Fırsatlar and locked helpers cannot open upgrade detail modal', () => {
   const shopSrc = readSrc('src/components/GhostShopModal.tsx');
 
-  // Verify specialOffers.map appears exactly once, inside daily_deals (before crystals/special_offers)
-  const specialOfferMatches = shopSrc.match(/specialOffers\.map\(/g) ?? [];
-  assert.equal(specialOfferMatches.length, 1, 'specialOffers must render in exactly one tab (zero duplication)');
+  // Verify timedSpecialOffers & collectorOffers render strictly once inside daily_deals (zero duplication)
+  const timedMatches = shopSrc.match(/timedSpecialOffers\.map\(/g) ?? [];
+  const collectorMatches = shopSrc.match(/collectorOffers\.map\(/g) ?? [];
+  assert.equal(timedMatches.length, 1, 'timedSpecialOffers must render in exactly one tab');
+  assert.equal(collectorMatches.length, 1, 'collectorOffers must render in exactly one tab');
 
   const dailyDealsIdx = shopSrc.indexOf("activeTab === 'daily_deals'");
-  const specialOffersRenderIdx = shopSrc.indexOf('specialOffers.map(');
+  const timedRenderIdx = shopSrc.indexOf('timedSpecialOffers.map(');
+  const collectorRenderIdx = shopSrc.indexOf('collectorOffers.map(');
   const crystalsTabIdx = shopSrc.indexOf("activeTab === 'crystals'");
   const specialOffersTabIdx = shopSrc.indexOf("activeTab === 'special_offers'");
 
-  assert.ok(dailyDealsIdx > 0 && specialOffersRenderIdx > dailyDealsIdx, 'specialOffers must be inside daily_deals');
-  assert.ok(specialOffersRenderIdx < crystalsTabIdx, 'specialOffers must finish before crystals tab');
-  assert.ok(specialOffersRenderIdx < specialOffersTabIdx, 'specialOffers must not be in special_offers tab');
+  assert.ok(dailyDealsIdx > 0 && timedRenderIdx > dailyDealsIdx, 'timedSpecialOffers must be inside daily_deals');
+  assert.ok(collectorRenderIdx > dailyDealsIdx, 'collectorOffers must be inside daily_deals');
+  assert.ok(timedRenderIdx < crystalsTabIdx && collectorRenderIdx < crystalsTabIdx, 'special offers must finish before crystals tab');
+  assert.ok(timedRenderIdx < specialOffersTabIdx && collectorRenderIdx < specialOffersTabIdx, 'special offers must not be in special_offers tab');
 
-  // Verify locked helpers cannot open detail modal
-  assert.ok(shopSrc.includes('disabled={isSilhouetteLocked}'));
-  assert.ok(shopSrc.includes('if (isSilhouetteLocked) return;'));
+  // Verify locked helpers cannot open the upgrade detail modal (opens locked preview instead and upgrade modal guards permUnlocked)
+  assert.ok(shopSrc.includes("data-locked={isSilhouetteLocked ? 'true' : 'false'}"));
+  assert.ok(shopSrc.includes('setInspectedLockedHelperId(def.id)'));
   assert.ok(shopSrc.includes('if (!isInspectedDragon && !permUnlocked) return null;'));
   assert.ok(shopSrc.includes('singleTabOnly'));
 });
@@ -136,7 +140,7 @@ test('Requirement 6: SmartTutorialGuideModal renders a single-view tabless story
 
 test('Requirement 7 & 8: Home dock direct routing and new branded Home Screen artwork with exact SWAMP GHOST logo', () => {
   const appSrc = readSrc('src/App.tsx');
-  assert.ok(appSrc.includes("onOpenShop={() => handleOpenShop('crystals', { singleTabOnly: false })}"));
+  assert.ok(appSrc.includes("onOpenShop={() => handleOpenShop('special_offers', { singleTabOnly: false })}"));
   assert.ok(appSrc.includes("onOpenDeals={() => handleOpenShop('daily_deals', { singleTabOnly: true })}"));
   assert.ok(appSrc.includes("onOpenQuests={() => handleOpenProgression('quests', { singleSectionMode: 'quests' })}"));
   assert.ok(appSrc.includes("onOpenChests={() => handleOpenProgression('chests', { singleSectionMode: 'chests' })}"));

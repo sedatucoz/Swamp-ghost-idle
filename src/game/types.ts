@@ -503,6 +503,7 @@ export interface FloatingText {
   active: boolean;
   x: number;
   y: number;
+  vx?: number;
   vy: number;
   text: string;
   life: number;
@@ -514,6 +515,18 @@ export interface FloatingText {
   isDoubleStrike?: boolean;
   /** Optional visual font scale multiplier (default 1) */
   scale?: number;
+  /** Optional purely visual styling category */
+  category?:
+    | 'normal'
+    | 'auto'
+    | 'combo'
+    | 'crit'
+    | 'double_strike'
+    | 'chain'
+    | 'area'
+    | 'boss_hit'
+    | 'gold'
+    | 'status';
 }
 
 export interface HeroAutoAttackBolt {

@@ -188,12 +188,20 @@ test('Cosmetic effects spawn only on non-Boss catches and zero gameplay mechanic
   assert.ok(countActiveCosmeticEffects(styledState.cosmeticEffects).trails >= 1);
   assert.equal(countActiveCosmeticEffects(baseState.cosmeticEffects).trails, 0);
 
-  // Catch the ghost identically in both states
-  const tapBase = handlePointerTap(baseState, bBase.cx, bBase.hitCy, fixedRng);
-  const tapStyled = handlePointerTap(styledState, bStyled.cx, bStyled.hitCy, fixedRng);
+  // Catch the ghost identically in both states across Clicker RPG HP
+  let tapBase = handlePointerTap(baseState, bBase.cx, bBase.hitCy, fixedRng);
+  let tapStyled = handlePointerTap(styledState, bStyled.cx, bStyled.hitCy, fixedRng);
+  for (let t = 0; t < 20 && !gBase.caught; t++) {
+    baseState.hitstopTimer = 0;
+    styledState.hitstopTimer = 0;
+    tapBase = handlePointerTap(baseState, bBase.cx, bBase.hitCy, fixedRng);
+    tapStyled = handlePointerTap(styledState, bStyled.cx, bStyled.hitCy, fixedRng);
+  }
 
   assert.equal(tapBase.hit, true);
   assert.equal(tapStyled.hit, true);
+  assert.equal(gBase.caught, true);
+  assert.equal(gStyled.caught, true);
   assert.equal(tapBase.pointsAwarded, tapStyled.pointsAwarded);
   assert.equal(tapBase.xpAwarded, tapStyled.xpAwarded);
   assert.equal(tapBase.coinsAwarded, tapStyled.coinsAwarded);
@@ -224,6 +232,7 @@ test('Cosmetic effects spawn only on non-Boss catches and zero gameplay mechanic
     spawnBossForLevel(bossState, fixedRng);
   }
   for (let i = 0; i < 160; i++) {
+    bossState.heroAutoAttack.timer = -999;
     stepGame(bossState, 0.02, fixedRng);
   }
   const boss = bossState.ghosts.find((g) => g.isBoss && g.boss);
@@ -232,6 +241,6 @@ test('Cosmetic effects spawn only on non-Boss catches and zero gameplay mechanic
   const bossBounds = getGhostVisualBounds(boss, bossSpawn, bossState.swampMesh);
   const bossTap = handlePointerTap(bossState, bossBounds.cx, bossBounds.hitCy, fixedRng);
   assert.equal(bossTap.hit, true);
-  assert.equal(boss.boss.hp, boss.boss.maxHp - 1);
+  assert.equal(boss.boss.hp, boss.boss.maxHp - 2);
   assert.equal(bossState.cosmeticEffects.bursts.some((b) => b.active), false);
 });

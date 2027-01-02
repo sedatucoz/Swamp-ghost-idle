@@ -114,7 +114,7 @@ service cloud.firestore {
         isValidUsernameKey(data.usernameLower) &&
         isNonNegInt(data.totalGames, 1000000) &&
         isNonNegInt(data.bestScore, 5000000) &&
-        isNonNegInt(data.bestLevel, 500) &&
+        isNonNegInt(data.bestLevel, 1000) &&
         isNonNegInt(data.bestCombo, 5000) &&
         isNonNegInt(data.bestVeryEasy, 5000000) &&
         isNonNegInt(data.bestEasy, 5000000) &&
@@ -271,7 +271,7 @@ service cloud.firestore {
         isNonNegInt(data.score, 5000000) &&
         data.levelReached is int &&
         data.levelReached >= 1 &&
-        data.levelReached <= 500 &&
+        data.levelReached <= 1000 &&
         isNonNegInt(data.maxCombo, 5000) &&
         isNonNegInt(data.caughtCount, 50000) &&
         data.durationSec is int &&

@@ -42,6 +42,7 @@ import {
   COMBO_HUD_MASCOT_SPRITE_SRC,
   getComboVisualTierSpec,
 } from '../game/comboVisualTiers';
+import { formatCompactHp } from '../game/combatVisualPolish';
 import { computeHudHeartsDisplay } from '../game/crystalAndShopSystem';
 import {
   DIFFICULTY_PROFILES,
@@ -355,6 +356,15 @@ function GameHudInner({
       }, 3400);
     }
   }, [hud.phase, hud.comboMultiplier, hud.streak, hud.level]);
+
+  useEffect(() => {
+    return () => {
+      if (comboX2TimerRef.current !== null) {
+        window.clearTimeout(comboX2TimerRef.current);
+        comboX2TimerRef.current = null;
+      }
+    };
+  }, []);
 
   useEffect(() => {
     const currentTick = hud.lifeLossTick ?? 0;
@@ -780,17 +790,17 @@ function GameHudInner({
               </div>
 
               {/* TOP RIGHT: Gold Pill (+), Crystal Pill (+), Circular Purple Pause & Sound */}
-              <div className="flex items-center gap-0.5 min-[390px]:gap-1 sm:gap-1.5 shrink-0 pointer-events-auto">
+              <div className="flex items-center gap-[2px] min-[390px]:gap-1 sm:gap-1.5 min-w-0 shrink-0 pointer-events-auto">
                 {/* 4. Gold Balance + Plus Button */}
                 <div
                   data-testid="hud-coins"
                   title="Toplam Altın"
-                  className="swamp-ref-gold-pill relative h-[28px] sm:h-[34px] pl-1 pr-0.5 sm:pl-1.5 sm:pr-1 rounded-full flex items-center gap-0.5 sm:gap-1 shrink-0"
+                  className="swamp-ref-gold-pill relative h-[28px] sm:h-[34px] pl-1 pr-0.5 sm:pl-1.5 sm:pr-1 rounded-full flex items-center gap-[2px] min-[390px]:gap-0.5 sm:gap-1 shrink-0"
                 >
-                  <HudGoldPouchIcon className="w-[18px] h-[18px] min-[390px]:w-[20px] min-[390px]:h-[20px] sm:w-6 sm:h-6 -ml-0.5 shrink-0" />
+                  <HudGoldPouchIcon className="w-[16px] h-[16px] min-[390px]:w-[20px] min-[390px]:h-[20px] sm:w-6 sm:h-6 -ml-0.5 shrink-0" />
                   <span
                     data-testid="hud-coins-value"
-                    className="font-mono-num text-[10.5px] min-[390px]:text-[11.5px] sm:text-[13.5px] font-black text-[#FFE9A3] leading-none tabular-nums drop-shadow-[0_1px_1.5px_rgba(0,0,0,0.9)]"
+                    className="font-mono-num text-[9.5px] min-[390px]:text-[11.5px] sm:text-[13.5px] font-black text-[#FFE9A3] leading-none tabular-nums drop-shadow-[0_1px_1.5px_rgba(0,0,0,0.9)]"
                   >
                     {formatScore(liveTotalCoins)}
                   </span>
@@ -805,7 +815,7 @@ function GameHudInner({
                     }}
                     aria-label="Altın Seçenekleri"
                     title="Altın Seçenekleri"
-                    className="swamp-ref-plus-btn w-[17px] h-[17px] min-[390px]:w-[18px] min-[390px]:h-[18px] sm:w-[21px] sm:h-[21px] rounded-full text-white flex items-center justify-center font-black text-[11px] sm:text-[13px] leading-none cursor-pointer shrink-0 active:scale-95 transition-transform focus-visible:outline-2 focus-visible:outline-[#FFF3DB]"
+                    className="swamp-ref-plus-btn w-[16px] h-[16px] min-[390px]:w-[18px] min-[390px]:h-[18px] sm:w-[21px] sm:h-[21px] rounded-full text-white flex items-center justify-center font-black text-[10.5px] min-[390px]:text-[11px] sm:text-[13px] leading-none cursor-pointer shrink-0 active:scale-95 transition-transform focus-visible:outline-2 focus-visible:outline-[#FFF3DB]"
                   >
                     +
                   </button>
@@ -815,12 +825,12 @@ function GameHudInner({
                 <div
                   data-testid="hud-crystals"
                   title="Toplam Bataklık Kristali"
-                  className="swamp-ref-gold-pill relative h-[28px] sm:h-[34px] pl-1 pr-0.5 sm:pl-1.5 sm:pr-1 rounded-full flex items-center gap-0.5 sm:gap-1 shrink-0 !border-[#52C6D8]/70"
+                  className="swamp-ref-gold-pill relative h-[28px] sm:h-[34px] pl-1 pr-0.5 sm:pl-1.5 sm:pr-1 rounded-full flex items-center gap-[2px] min-[390px]:gap-0.5 sm:gap-1 shrink-0 !border-[#52C6D8]/70"
                 >
-                  <SwampCrystalIcon className="w-[16px] h-[16px] min-[390px]:w-[18px] min-[390px]:h-[18px] sm:w-[22px] sm:h-[22px] shrink-0 drop-shadow-[0_1px_2px_rgba(0,0,0,0.85)]" />
+                  <SwampCrystalIcon className="w-[15px] h-[15px] min-[390px]:w-[18px] min-[390px]:h-[18px] sm:w-[22px] sm:h-[22px] shrink-0 drop-shadow-[0_1px_2px_rgba(0,0,0,0.85)]" />
                   <span
                     data-testid="hud-crystals-value"
-                    className="font-mono-num text-[10.5px] min-[390px]:text-[11.5px] sm:text-[13.5px] font-black text-[#E0F9FF] leading-none tabular-nums drop-shadow-[0_1px_1.5px_rgba(0,0,0,0.9)]"
+                    className="font-mono-num text-[9.5px] min-[390px]:text-[11.5px] sm:text-[13.5px] font-black text-[#E0F9FF] leading-none tabular-nums drop-shadow-[0_1px_1.5px_rgba(0,0,0,0.9)]"
                   >
                     {formatScore(crystalBalance)}
                   </span>
@@ -835,7 +845,7 @@ function GameHudInner({
                     }}
                     aria-label="Kristal Paketleri"
                     title="Kristal Paketleri"
-                    className="swamp-ref-plus-btn w-[17px] h-[17px] min-[390px]:w-[18px] min-[390px]:h-[18px] sm:w-[21px] sm:h-[21px] rounded-full text-white flex items-center justify-center font-black text-[11px] sm:text-[13px] leading-none cursor-pointer shrink-0 active:scale-95 transition-transform focus-visible:outline-2 focus-visible:outline-[#FFF3DB]"
+                    className="swamp-ref-plus-btn w-[16px] h-[16px] min-[390px]:w-[18px] min-[390px]:h-[18px] sm:w-[21px] sm:h-[21px] rounded-full text-white flex items-center justify-center font-black text-[10.5px] min-[390px]:text-[11px] sm:text-[13px] leading-none cursor-pointer shrink-0 active:scale-95 transition-transform focus-visible:outline-2 focus-visible:outline-[#FFF3DB]"
                   >
                     +
                   </button>
@@ -853,9 +863,9 @@ function GameHudInner({
                   }}
                   aria-label="Duraklat"
                   title="Duraklat (P)"
-                  className="swamp-ref-purple-btn w-[28px] h-[28px] sm:w-[34px] sm:h-[34px] rounded-full flex items-center justify-center shrink-0 cursor-pointer active:scale-95 transition-transform focus-visible:outline-2 focus-visible:outline-[#FFF3DB]"
+                  className="swamp-ref-purple-btn w-[26px] h-[26px] min-[390px]:w-[28px] min-[390px]:h-[28px] sm:w-[34px] sm:h-[34px] rounded-full flex items-center justify-center shrink-0 cursor-pointer active:scale-95 transition-transform focus-visible:outline-2 focus-visible:outline-[#FFF3DB]"
                 >
-                  <HudPauseGlyph className="w-3.5 h-3.5 sm:w-[17px] sm:h-[17px]" />
+                  <HudPauseGlyph className="w-3 h-3 min-[390px]:w-3.5 min-[390px]:h-3.5 sm:w-[17px] sm:h-[17px]" />
                 </button>
 
                 {/* 7. Sound Mute/Unmute Button */}
@@ -870,9 +880,9 @@ function GameHudInner({
                   }}
                   aria-label={muted ? 'Sesi Aç' : 'Sesi Kapat'}
                   title={muted ? 'Sesi Aç (M)' : 'Sesi Kapat (M)'}
-                  className="swamp-ref-purple-btn w-[28px] h-[28px] sm:w-[34px] sm:h-[34px] rounded-full flex items-center justify-center shrink-0 cursor-pointer active:scale-95 transition-transform focus-visible:outline-2 focus-visible:outline-[#FFF3DB]"
+                  className="swamp-ref-purple-btn w-[26px] h-[26px] min-[390px]:w-[28px] min-[390px]:h-[28px] sm:w-[34px] sm:h-[34px] rounded-full flex items-center justify-center shrink-0 cursor-pointer active:scale-95 transition-transform focus-visible:outline-2 focus-visible:outline-[#FFF3DB]"
                 >
-                  <HudSoundGlyph muted={muted} className="w-3.5 h-3.5 sm:w-[17px] sm:h-[17px]" />
+                  <HudSoundGlyph muted={muted} className="w-3 h-3 min-[390px]:w-3.5 min-[390px]:h-3.5 sm:w-[17px] sm:h-[17px]" />
                 </button>
 
                 {canAccessAdmin && onOpenAdminPanel && (
@@ -1267,15 +1277,19 @@ function GameHudInner({
 
             {/* Compact Boss HP Strip during Boss Encounters */}
             {hud.boss && !hud.boss.defeated && (
-              <div className="mx-auto max-w-[calc(100vw-1.25rem)] swamp-ref-xp-frame rounded-xl px-2.5 sm:px-3 py-1 flex items-center gap-2 sm:gap-2.5">
+              <div className="mx-auto max-w-[calc(100vw-1.25rem)] swamp-ref-xp-frame rounded-xl px-2.5 sm:px-3 py-1 flex items-center gap-1.5 sm:gap-2.5">
+                <Crown
+                  className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0 text-[#FACC15] drop-shadow-[0_1px_1px_rgba(0,0,0,0.85)]"
+                  aria-hidden="true"
+                />
                 <span
                   data-testid="hud-boss-label"
-                  className="font-mono-num text-[10px] sm:text-xs font-extrabold uppercase tracking-wider text-[#FFE8B3] whitespace-nowrap"
+                  className="font-display text-[10px] sm:text-xs font-extrabold uppercase tracking-wider text-[#FFE8B3] truncate max-w-[104px] sm:max-w-[160px]"
                 >
                   {hud.boss.name}
                 </span>
                 <div
-                  className="w-24 sm:w-44 h-2.5 rounded-full bg-[#19132B] border border-black/60 overflow-hidden shrink-0"
+                  className="w-20 sm:w-44 h-2.5 rounded-full bg-[#19132B] border border-black/60 overflow-hidden shrink-0"
                   role="progressbar"
                   aria-label={`${hud.boss.name} canı`}
                   aria-valuenow={hud.boss.hp}
@@ -1296,7 +1310,7 @@ function GameHudInner({
                   data-testid="hud-boss-hp"
                   className="font-mono-num text-[10px] sm:text-xs font-extrabold text-[#FFF3DB] whitespace-nowrap tabular-nums"
                 >
-                  {hud.boss.hp}/{hud.boss.maxHp}
+                  {formatCompactHp(hud.boss.hp)}/{formatCompactHp(hud.boss.maxHp)}
                 </span>
                 {(hud.boss.attackPhase === 'windup' || hud.boss.attackPhase === 'strike') && (
                   <span
@@ -1566,7 +1580,7 @@ function GameHudInner({
                           />
                         )}
 
-                        {hud.helperCompanion.helperId === PHOENIX_HELPER_ID && (
+                        {hud.helperCompanion.helperId === PHOENIX_HELPER_ID ? (
                           <span
                             data-testid="hud-phoenix-quota"
                             data-quota-remaining={hud.helperCompanion.phoenixQuotaRemainingSec}
@@ -1582,6 +1596,13 @@ function GameHudInner({
                             {formatPhoenixQuotaCompact(
                               hud.helperCompanion.phoenixQuotaRemainingSec
                             )}
+                          </span>
+                        ) : (
+                          <span
+                            data-testid="hud-helper-stage-pill"
+                            className="pointer-events-none absolute -bottom-1.5 left-1/2 -translate-x-1/2 rounded-full border border-[#FACC15]/85 bg-[#1B0F36]/95 px-1.5 py-[1px] font-mono-num text-[7.5px] font-black leading-none text-[#FEF08A] whitespace-nowrap shadow"
+                          >
+                            Sv.{hud.helperCompanion.level}
                           </span>
                         )}
                       </button>

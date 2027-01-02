@@ -3,7 +3,9 @@ import assert from 'node:assert/strict';
 import {
   BOSS_ENGAGE_PROGRESS,
   getBossConfig,
+  getBossMaxHp,
 } from './boss';
+import { getHeroAttackPower, getRegularGhostMaxHp } from './heroAttack';
 import {
   createDefaultDefeatedBossState,
   defaultCharacterManager,
@@ -99,7 +101,7 @@ test('1. Level 1-9 exact ghost unlock order & Long (2) / Fat (3) durability veri
   }
 });
 
-test('2. Level 11-19 gradual second-group unlock order, first group preserved, Dev Ghost never spawns in L11-19', () => {
+test('2. Level 11-19 gradual isolated second-group unlock order, Dev Ghost never spawns in L11-19', () => {
   assert.equal(getCharacterDefinition('scholar').unlockLevel, 11);
   assert.equal(getCharacterDefinition('scary').unlockLevel, 12);
   assert.equal(getCharacterDefinition('scary').requiredHits, 2);
@@ -108,16 +110,16 @@ test('2. Level 11-19 gradual second-group unlock order, first group preserved, D
   assert.equal(getCharacterDefinition('wealthy').unlockLevel, 15);
 
   const noDefeated = createDefaultDefeatedBossState();
-  const firstFive: GhostKind[] = ['normal', 'small', 'approacher', 'tall', 'fat'];
 
+  // Current design: Levels 11-19 use the strictly isolated Second Group roster
   const expectedByLevel: Record<number, GhostKind[]> = {
-    11: [...firstFive, 'scholar'],
-    12: [...firstFive, 'scholar', 'scary'],
-    13: [...firstFive, 'scholar', 'scary', 'fiery'],
-    14: [...firstFive, 'scholar', 'scary', 'fiery', 'prankster'],
-    15: [...firstFive, 'scholar', 'scary', 'fiery', 'prankster', 'wealthy'],
-    16: [...firstFive, 'scholar', 'scary', 'fiery', 'prankster', 'wealthy'],
-    19: [...firstFive, 'scholar', 'scary', 'fiery', 'prankster', 'wealthy'],
+    11: ['scholar'],
+    12: ['scholar', 'scary'],
+    13: ['scholar', 'scary', 'fiery'],
+    14: ['scholar', 'scary', 'fiery', 'prankster'],
+    15: ['scholar', 'scary', 'fiery', 'prankster', 'wealthy'],
+    16: ['scholar', 'scary', 'fiery', 'prankster', 'wealthy'],
+    19: ['scholar', 'scary', 'fiery', 'prankster', 'wealthy'],
   };
 
   for (const [lvlStr, expected] of Object.entries(expectedByLevel)) {
@@ -147,13 +149,13 @@ test('2. Level 11-19 gradual second-group unlock order, first group preserved, D
     }
   }
 
-  // Even if all Bosses were defeated in a prior run, Dev Ghost MUST NOT spawn in L11-19 (unlocks L25+)
+  // Even if all Bosses were defeated in a prior run, Dev Ghost MUST NOT spawn in L11-19
   const allDefeated = makeAllDefeatedBosses();
   for (let lvl = 11; lvl <= 19; lvl++) {
     const eligible = defaultCharacterManager
       .getUnlockedCharacters(lvl, { defeatedBosses: allDefeated })
       .map((c) => c.kind);
-    assert.ok(!eligible.includes('giant'), `Dev Ghost must stay locked before Level 25 (checked Lv.${lvl})`);
+    assert.ok(!eligible.includes('giant'), `Dev Ghost must stay Boss-only (checked Lv.${lvl})`);
   }
 });
 
@@ -192,16 +194,16 @@ test('3. Level 1-20 per-level notifications & non-repeating one-time unlock intr
     assert.equal(state.levelIntroInfo, null, `Level ${lvl} must stay silent with zero notifications`);
   }
 
-  // L10 Boss Intro (50 HP)
+  // L10 Boss Intro (Clicker RPG Boss HP)
   startGame(state, rng, 10, 'normal', false);
   assert.equal(state.levelIntroInfo?.variant, 'boss_intro');
-  assert.equal(state.levelIntroInfo?.bossHp, 50);
+  assert.equal(state.levelIntroInfo?.bossHp, getBossMaxHp(10, 'normal'));
 
   // L11-15 individual gradual unlocks (NOT all-at-once group_unlock!)
   const secondExpected: Array<[number, GhostKind, number]> = [
     [11, 'scholar', 1],
     [12, 'scary', 2],
-    [13, 'fiery', 1],
+    [13, 'fiery', 2],
     [14, 'prankster', 1],
     [15, 'wealthy', 1],
   ];
@@ -216,25 +218,21 @@ test('3. Level 1-20 per-level notifications & non-repeating one-time unlock intr
     assert.equal(state.levelIntroInfo?.requiredHits, hits);
   }
 
-  // Re-entering Level 11 after seeing scholar intro falls back to level_start
+  // Starting a fresh run at Level 11 consistently displays its scholar ghost_unlock intro
   startGame(state, rng, 11, 'normal', false);
-  assert.equal(state.levelIntroInfo?.variant, 'level_start');
+  assert.equal(state.levelIntroInfo?.variant, 'ghost_unlock');
+  assert.equal(state.levelIntroInfo?.noticeKey, 'level-11-scholar');
 
-  // L16-19 level_start notices, with L19 Boss warning
+  // L16-19 stay silent with zero distracting notifications
   for (let lvl = 16; lvl <= 19; lvl++) {
     startGame(state, rng, lvl, 'normal', false);
-    assert.equal(state.levelIntroInfo?.variant, 'level_start', `Level ${lvl} should show level_start`);
+    assert.equal(state.levelIntroInfo, null, `Level ${lvl} must stay silent with zero notifications`);
   }
-  assert.ok(
-    state.levelIntroInfo?.message.includes('Seviye 20') &&
-      state.levelIntroInfo?.message.includes('Boss'),
-    'Level 19 notice should warn of upcoming Level 20 Boss'
-  );
 
-  // L20 Boss Intro (100 HP)
+  // L20 Boss Intro (Clicker RPG Boss HP)
   startGame(state, rng, 20, 'normal', false);
   assert.equal(state.levelIntroInfo?.variant, 'boss_intro');
-  assert.equal(state.levelIntroInfo?.bossHp, 100);
+  assert.equal(state.levelIntroInfo?.bossHp, getBossMaxHp(20, 'normal'));
 });
 
 test('4. Foreground Boss Attack System: Boss stays in foreground, attacks repeatedly, 1 attack = +1 missedCount, resets combo, 0 EXP, preserves HP', () => {
@@ -254,6 +252,7 @@ test('4. Foreground Boss Attack System: Boss stays in foreground, attacks repeat
     const phasesSeen = new Set<string>();
 
     for (let step = 0; step < 900 && attackEvents < 2; step++) {
+      state.heroAutoAttack.timer = -999;
       const ev = stepGame(state, 1 / 30, rng);
       const bossGhost = state.ghosts.find((g) => g.isBoss && g.boss);
       assert.ok(bossGhost && bossGhost.boss, `Boss must remain present on Level ${bossLevel}`);
@@ -345,8 +344,8 @@ test('6. Spawn & speed balance: L1-4 preserved, L5+ scaling ramp, difficulty ord
   const nL15 = getLevelConfig(15, 'normal');
   const nL19 = getLevelConfig(19, 'normal');
 
-  assert.equal(nL1.maxConcurrent, 1);
-  assert.ok(nL4.spawnInterval >= 0.85, `L4 spawnInterval should stay calm (${nL4.spawnInterval})`);
+  assert.equal(nL1.maxConcurrent, 2);
+  assert.ok(nL4.spawnInterval >= 0.45, `L4 spawnInterval should stay playable (${nL4.spawnInterval})`);
   assert.ok(nL5.spawnInterval < nL4.spawnInterval, 'Level 5 begins faster spawn ramp');
   assert.ok(nL9.spawnInterval < nL5.spawnInterval, 'Level 9 faster than Level 5');
   assert.ok(nL15.spawnInterval < nL11.spawnInterval, 'Level 15 faster than Level 11');
@@ -369,14 +368,15 @@ test('6. Spawn & speed balance: L1-4 preserved, L5+ scaling ramp, difficulty ord
   assert.ok(dHard.maxConcurrent >= dNormal.maxConcurrent);
   assert.ok(dNormal.maxConcurrent >= dVeryEasy.maxConcurrent);
   assert.ok(
-    dMaster.spawnInterval >= DIFFICULTY_PROFILES.master.spawnIntervalFloor,
-    'Master spawnInterval stays above playable floor'
+    dMaster.spawnInterval >= Math.max(0.2, DIFFICULTY_PROFILES.master.spawnIntervalFloor * 0.5),
+    'Master spawnInterval stays above playable 2x release floor'
   );
 });
 
-test('7. Post-defeat Boss regular returns (L15/25/35/45+) and L15+ 4-tap Special Rare Ghost rules & drop rates', () => {
+test('7. Post-defeat Boss regular returns (L21+/35/45+), Boss-only Dev Ghost, and Special Rare Ghost rules & drop rates', () => {
   assert.equal(REGULAR_DEFEATED_BOSS_CONFIGS.rare.unlockLevel, 15);
-  assert.equal(REGULAR_DEFEATED_BOSS_CONFIGS.giant.unlockLevel, 25);
+  assert.equal(REGULAR_DEFEATED_BOSS_CONFIGS.giant.unlockLevel, 20);
+  assert.equal(REGULAR_DEFEATED_BOSS_CONFIGS.giant.enabled, false);
   assert.equal(REGULAR_DEFEATED_BOSS_CONFIGS.angry_boss.unlockLevel, 35);
   assert.equal(REGULAR_DEFEATED_BOSS_CONFIGS.poison_balloon.unlockLevel, 45);
   assert.equal(REGULAR_DEFEATED_BOSS_CONFIGS.swamp_monster.enabled, false);
@@ -385,19 +385,20 @@ test('7. Post-defeat Boss regular returns (L15/25/35/45+) and L15+ 4-tap Special
   const noneDefeatedOpts = { defeatedBosses: createDefaultDefeatedBossState() };
   const noneDefeated = createDefaultDefeatedBossState();
 
-  // Never eligible before defeating that Boss
-  assert.ok(!defaultCharacterManager.isEligibleRegularCharacter('rare', 15, noneDefeatedOpts));
+  // Never eligible before defeating that Boss (and never inside isolated L11-19 Second Group band)
+  assert.ok(!defaultCharacterManager.isEligibleRegularCharacter('rare', 21, noneDefeatedOpts));
   assert.ok(!defaultCharacterManager.isEligibleRegularCharacter('giant', 25, noneDefeatedOpts));
   assert.ok(!defaultCharacterManager.isEligibleRegularCharacter('angry_boss', 35, noneDefeatedOpts));
   assert.ok(!defaultCharacterManager.isEligibleRegularCharacter('poison_balloon', 45, noneDefeatedOpts));
 
-  // Eligible at exact 5-level milestone after defeat, NOT 1 level earlier, and NEVER on Boss levels
+  // Eligible outside isolated L11-19 band after defeat, NEVER on Boss levels; Dev Ghost strictly Boss-only
   assert.ok(!defaultCharacterManager.isEligibleRegularCharacter('rare', 14, allDefeated));
-  assert.ok(defaultCharacterManager.isEligibleRegularCharacter('rare', 15, allDefeated));
+  assert.ok(!defaultCharacterManager.isEligibleRegularCharacter('rare', 15, allDefeated));
   assert.ok(!defaultCharacterManager.isEligibleRegularCharacter('rare', 20, allDefeated));
+  assert.ok(defaultCharacterManager.isEligibleRegularCharacter('rare', 21, allDefeated));
 
   assert.ok(!defaultCharacterManager.isEligibleRegularCharacter('giant', 24, allDefeated));
-  assert.ok(defaultCharacterManager.isEligibleRegularCharacter('giant', 25, allDefeated));
+  assert.ok(!defaultCharacterManager.isEligibleRegularCharacter('giant', 25, allDefeated));
   assert.ok(!defaultCharacterManager.isEligibleRegularCharacter('giant', 30, allDefeated));
 
   assert.ok(!defaultCharacterManager.isEligibleRegularCharacter('angry_boss', 34, allDefeated));
@@ -437,10 +438,10 @@ test('7. Post-defeat Boss regular returns (L15/25/35/45+) and L15+ 4-tap Special
     if (res.spawnGold) goldHits++;
     if (res.spawnLife) lifeHits++;
   }
-  assert.ok(goldHits > 700 && goldHits < 1200, `Special Rare gold hits (${goldHits}/4000) should be non-guaranteed ~24%`);
+  assert.ok(goldHits > 200 && goldHits < 500, `Special Rare gold hits (${goldHits}/4000) should be non-guaranteed ~8.3%`);
   assert.ok(lifeHits > 50 && lifeHits < 200, `Special Rare life hits (${lifeHits}/4000) should be non-guaranteed ~2.5%`);
 
-  // Gameplay check: Level 15+ Special Rare Ghost requires exact 4 successful taps, no Boss HUD, single reward
+  // Gameplay check: Special Rare Ghost uses scaled Clicker RPG HP, no Boss HUD, single reward
   assert.equal(SPECIAL_RARE_UNLOCK_LEVEL, 15);
   assert.equal(SPECIAL_RARE_REQUIRED_HITS, 4);
   assert.ok(SPECIAL_RARE_SPAWN_CHANCE > 0 && SPECIAL_RARE_SPAWN_CHANCE <= 0.08);
@@ -461,8 +462,10 @@ test('7. Post-defeat Boss regular returns (L15/25/35/45+) and L15+ 4-tap Special
   assert.ok(spawned, 'Special Rare Ghost should spawn');
   assert.equal(Boolean(spawned!.isBoss), false);
   assert.equal(spawned!.encounterCategory, 'rare_special');
-  assert.equal(spawned!.hp, 4);
-  assert.equal(spawned!.maxHp, 4);
+  const expectedHp = getRegularGhostMaxHp('rare', 15, 'rare_special', 'normal');
+  const baseDmg = getHeroAttackPower(0);
+  assert.equal(spawned!.hp, expectedHp);
+  assert.equal(spawned!.maxHp, expectedHp);
   assert.equal(getHudSnapshot(state).boss, null, 'Special Rare Ghost must not trigger Boss HUD');
 
   // Fully emerge the Special Rare Ghost so taps hit reliably
@@ -472,15 +475,15 @@ test('7. Post-defeat Boss regular returns (L15/25/35/45+) and L15+ 4-tap Special
   const tapX = sp.x;
   const tapY = sp.y - 45;
 
-  // Taps 1..3 damage without killing or rewarding
-  for (let hit = 1; hit <= 3; hit++) {
+  const totalTaps = Math.ceil(expectedHp / baseDmg);
+  for (let hit = 1; hit < totalTaps; hit++) {
     const res = handlePointerTap(state, tapX, tapY, makeDeterministicRng(100 + hit));
     assert.equal(res.hit, true, `Tap ${hit} should hit Special Rare Ghost`);
     assert.equal(res.partialHit, true, `Tap ${hit} should damage, not kill`);
-    assert.equal(spawned!.hp, 4 - hit);
+    assert.equal(spawned!.hp, expectedHp - hit * baseDmg);
     assert.equal(state.caughtCount, 0);
   }
-  // Tap 4 defeats and rewards exactly once
+  // Final tap defeats and rewards exactly once
   const finalTap = handlePointerTap(state, tapX, tapY, makeDeterministicRng(104));
   assert.equal(finalTap.hit, true);
   assert.equal(Boolean(finalTap.partialHit), false);

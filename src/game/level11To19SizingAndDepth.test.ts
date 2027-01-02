@@ -172,7 +172,8 @@ test('3. Approaching Level 11–19 ghost scales smoothly and monotonically with 
   let prevScale = -Infinity;
   let maxScaleJump = 0;
 
-  for (let step = 0; step < 35; step++) {
+  for (let step = 0; step < 52; step++) {
+    state.heroAutoAttack.timer = -999;
     stepGame(state, 0.05, rng);
     const sp = state.spawnPoints.find((p) => p.id === g.spawnId);
     assert.ok(sp, `Ghost disappeared prematurely at step ${step}`);
@@ -196,8 +197,12 @@ test('3. Approaching Level 11–19 ghost scales smoothly and monotonically with 
 
   // Tapping live hitbox mid-approach catches scholar cleanly and awards high EXP
   const sp = state.spawnPoints.find((p) => p.id === g.spawnId)!;
-  const bounds = getGhostVisualBounds(g, sp, state.swampMesh);
-  const res = handlePointerTap(state, bounds.cx, bounds.hitCy, rng);
+  let res = handlePointerTap(state, 0, 0, rng);
+  while (!g.caught) {
+    state.hitstopTimer = 0;
+    const bounds = getGhostVisualBounds(g, sp, state.swampMesh);
+    res = handlePointerTap(state, bounds.cx, bounds.hitCy, rng);
+  }
   assert.equal(res.hit, true);
   assert.equal(res.ghostKind, 'scholar');
   assert.ok((res.xpAwarded ?? 0) >= 60, `Bilgin Hayalet must preserve high EXP (got ${res.xpAwarded})`);
@@ -270,27 +275,38 @@ test('5. Approaching Fiery (tap-1 dodge + tap-2 catch) and Scary (tap-1 claw att
   stateF.spawnCooldown = 99;
 
   const fiery = spawnRandomGhost(stateF, rngF, false, 'fiery', 'approach')!;
-  for (let i = 0; i < 16; i++) stepGame(stateF, 0.05, rngF);
+  const fieryStartHp = fiery.maxHp;
+  for (let i = 0; i < 16; i++) {
+    stateF.heroAutoAttack.timer = -999;
+    stepGame(stateF, 0.05, rngF);
+  }
   const spF = stateF.spawnPoints.find((p) => p.id === fiery.spawnId)!;
   const bF1 = getGhostVisualBounds(fiery, spF, stateF.swampMesh);
 
   const tap1 = handlePointerTap(stateF, bF1.cx, bF1.hitCy, rngF);
   assert.equal(tap1.hit, true);
   assert.equal(tap1.fieryDodge, true);
-  assert.equal(fiery.hp, 1);
+  assert.equal(fiery.hp, fieryStartHp - 2);
   assert.equal(tap1.xpAwarded, 0);
 
   // Step through dash so Fiery slides sideways smoothly while approaching
-  for (let i = 0; i < 8; i++) stepGame(stateF, 0.05, rngF);
+  for (let i = 0; i < 8; i++) {
+    stateF.heroAutoAttack.timer = -999;
+    stepGame(stateF, 0.05, rngF);
+  }
   assert.ok(Math.abs(fiery.dodgeOffsetX ?? 0) >= 30, `Approaching Fiery must dodge laterally (offset=${fiery.dodgeOffsetX})`);
   assert.equal(fiery.fieryDodgeTimer, 0);
 
-  // Tap 2 at updated live hitbox catches cleanly
-  const bF2 = getGhostVisualBounds(fiery, spF, stateF.swampMesh);
-  const tap2 = handlePointerTap(stateF, bF2.cx, bF2.hitCy, rngF);
-  assert.equal(tap2.hit, true);
+  // Subsequent taps at updated live hitbox catch cleanly
+  let tapFinalF = tap1;
+  while (!fiery.caught) {
+    stateF.hitstopTimer = 0;
+    const bF2 = getGhostVisualBounds(fiery, spF, stateF.swampMesh);
+    tapFinalF = handlePointerTap(stateF, bF2.cx, bF2.hitCy, rngF);
+  }
+  assert.equal(tapFinalF.hit, true);
   assert.equal(fiery.caught, true);
-  assert.ok((tap2.xpAwarded ?? 0) > 0);
+  assert.ok((tapFinalF.xpAwarded ?? 0) > 0);
 
   // B) Approaching Scary Hayalet
   const rngS = makeSeededRng(4242);
@@ -304,19 +320,30 @@ test('5. Approaching Fiery (tap-1 dodge + tap-2 catch) and Scary (tap-1 claw att
   stateS.spawnCooldown = 99;
 
   const scary = spawnRandomGhost(stateS, rngS, false, 'scary', 'approach')!;
-  for (let i = 0; i < 16; i++) stepGame(stateS, 0.05, rngS);
+  const scaryStartHp = scary.maxHp;
+  for (let i = 0; i < 16; i++) {
+    stateS.heroAutoAttack.timer = -999;
+    stepGame(stateS, 0.05, rngS);
+  }
   const spS = stateS.spawnPoints.find((p) => p.id === scary.spawnId)!;
   const bS1 = getGhostVisualBounds(scary, spS, stateS.swampMesh);
 
   const sTap1 = handlePointerTap(stateS, bS1.cx, bS1.hitCy, rngS);
   assert.equal(sTap1.hit, true);
   assert.equal(sTap1.scaryAttack, true);
-  assert.equal(scary.hp, 1);
+  assert.equal(scary.hp, scaryStartHp - 2);
   assert.equal(stateS.missedCount, 0);
 
-  for (let i = 0; i < 6; i++) stepGame(stateS, 0.05, rngS);
-  const bS2 = getGhostVisualBounds(scary, spS, stateS.swampMesh);
-  const sTap2 = handlePointerTap(stateS, bS2.cx, bS2.hitCy, rngS);
-  assert.equal(sTap2.hit, true);
+  for (let i = 0; i < 6; i++) {
+    stateS.heroAutoAttack.timer = -999;
+    stepGame(stateS, 0.05, rngS);
+  }
+  let sTapFinal = sTap1;
+  while (!scary.caught) {
+    stateS.hitstopTimer = 0;
+    const bS2 = getGhostVisualBounds(scary, spS, stateS.swampMesh);
+    sTapFinal = handlePointerTap(stateS, bS2.cx, bS2.hitCy, rngS);
+  }
+  assert.equal(sTapFinal.hit, true);
   assert.equal(scary.caught, true);
 });

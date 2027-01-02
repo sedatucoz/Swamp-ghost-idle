@@ -1,5 +1,6 @@
 import { getBossConfig, getBossMaxHp, isBossLevel } from './boss';
 import { getCharacterDefinition } from './characters';
+import { DEFAULT_DIFFICULTY, type DifficultyId } from './difficulty';
 import { getGhostSpriteUrl } from './referenceGhostSprites';
 import type { GhostKind } from './types';
 
@@ -181,7 +182,10 @@ function getDefaultStorage(): LevelGhostIntroStorageLike | null {
   return null;
 }
 
-export function buildLevelGhostIntroEntry(level: number): LevelGhostIntroEntry | null {
+export function buildLevelGhostIntroEntry(
+  level: number,
+  difficulty: DifficultyId = DEFAULT_DIFFICULTY
+): LevelGhostIntroEntry | null {
   const safeLevel = Math.floor(level);
   if (!Number.isFinite(safeLevel) || safeLevel < 1 || safeLevel > LEVEL_GHOST_INTRO_MAX_LEVEL) {
     return null;
@@ -193,9 +197,9 @@ export function buildLevelGhostIntroEntry(level: number): LevelGhostIntroEntry |
   const charDef = getCharacterDefinition(seed.kind);
   const bossFlag = seed.isBoss && isBossLevel(safeLevel);
   const category: GhostIntroCategory = bossFlag ? 'boss' : 'ghost';
-  const bossCfg = bossFlag ? getBossConfig(safeLevel) : null;
+  const bossCfg = bossFlag ? getBossConfig(safeLevel, difficulty) : null;
   const points = bossCfg ? bossCfg.baseRewardPoints : charDef.points;
-  const requiredHits = bossCfg ? getBossMaxHp(safeLevel) : charDef.requiredHits;
+  const requiredHits = bossCfg ? getBossMaxHp(safeLevel, difficulty) : charDef.requiredHits;
   const spriteUrl = getGhostSpriteUrl(seed.kind) ?? `/assets/ghosts/${seed.kind}.png`;
   const introId = `L${safeLevel}:${seed.kind}${bossFlag ? ':boss' : ''}`;
 
@@ -265,9 +269,10 @@ export function markLevelGhostIntroSeen(
  */
 export function getPendingLevelGhostIntro(
   level: number,
-  seenIds: readonly string[]
+  seenIds: readonly string[],
+  difficulty: DifficultyId = DEFAULT_DIFFICULTY
 ): LevelGhostIntroEntry | null {
-  const entry = buildLevelGhostIntroEntry(level);
+  const entry = buildLevelGhostIntroEntry(level, difficulty);
   if (!entry) return null;
   if (seenIds.includes(entry.introId)) return null;
   return entry;
@@ -315,11 +320,12 @@ export function resolveGhostIntroDisplayChannel(params: {
   readonly seenIds: readonly string[];
   readonly startConfirmOpen: boolean;
   readonly isAdminTest?: boolean;
+  readonly difficulty?: DifficultyId;
 }): GhostIntroDisplayResolution {
   if (params.isAdminTest) {
     return { channel: 'none', entry: null };
   }
-  const entry = getPendingLevelGhostIntro(params.level, params.seenIds);
+  const entry = getPendingLevelGhostIntro(params.level, params.seenIds, params.difficulty);
   if (!entry) {
     return { channel: 'none', entry: null };
   }
